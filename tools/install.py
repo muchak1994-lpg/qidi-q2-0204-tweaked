@@ -86,10 +86,6 @@ FIND_FORMAT = "'%p|%s|%C@|%i\n'"   # path | size | ctime (nanoseconds) | inode: 
 TMP_SUFFIX = ".q2tmp"
 BATCH_BYTES = 16 * 1024 * 1024   # files that travel in one upload: at most this much (a bigger file goes alone)
 BATCH_FILES = 50                 # and at most this many
-# Until it is written into place an upload waits in a temporary folder. The printer's disk is mounted "sync" (every
-# write waits for the disk), so a small enough upload waits in the printer's memory, when enough of it is free.
-RAM_BYTES = 32 * 1024 * 1024     # a bigger upload waits on the disk (in memory it briefly takes twice its size)
-RAM_FREE_KB = 128 * 1024         # memory is used only when at least this much of it is available
 
 
 class HashCache:
@@ -171,15 +167,13 @@ class SSHPrinter:
     hash_cache = None
     rehash = False
     _units = None
-    ram_dir = "/dev/shm"  # the printer's memory as a folder (the tests use one of their own)
 
     def __init__(self, host, user, password, port=22, client=None):
         import printer
         self.client = client or printer.connect(host, user, port, password=password)
         self.password = password
         self.sftp = self.client.open_sftp()
-        self.staging = None      # temporary folder on the printer's disk, made when first needed
-        self.ram_staging = None  # the same in its memory; "" when this run does not use the memory
+        self.staging = None
 
     @classmethod
     def open(cls, host, user, port=22):
@@ -327,40 +321,10 @@ class SSHPrinter:
         out = self._run("stat -c '%%U %%G %%a' %s 2>/dev/null || true" % shlex.quote(path), sudo=True).decode()
         return out.split() or None
 
-    def _staging(self, size):
-        """The temporary folder for an upload of `size` bytes, made on first use: in the printer's memory when the
-        upload is small enough and enough memory is free, otherwise on its disk."""
-        if size <= RAM_BYTES:
-            if self.ram_staging is None:
-                self.ram_staging = self._ram_folder()
-            if self.ram_staging:
-                return self.ram_staging
+    def _staging(self):
         if self.staging is None:
             self.staging = self._run("mktemp -d /tmp/q2t.XXXXXXXX").decode().strip()
         return self.staging
-
-    def _ram_folder(self):
-        """A new folder in the printer's memory, or "" when too little is free or there is no such place. What an
-        interrupted run left there is removed first: it would take memory until the printer restarts."""
-        parent = shlex.quote(self.ram_dir)
-        out = self._run("set -- $(grep '^MemAvailable:' /proc/meminfo); [ \"${2:-0}\" -ge %d ] && "
-                        "{ rm -rf %s/q2t.*; mktemp -d %s/q2t.XXXXXXXX; }" % (RAM_FREE_KB, parent, parent), raw=True)
-        return out.decode().strip() if out else ""
-
-    def _upload(self, size, send):
-        """send(folder) puts an upload of `size` bytes into a temporary folder. When that fails in the printer's memory
-        (full, say) it is done once more on the disk, and the rest of the run stays there. The folder used."""
-        folder = self._staging(size)
-        try:
-            send(folder)
-        except (InstallError, OSError):
-            if folder != self.ram_staging:
-                raise
-            self._run("rm -rf %s" % shlex.quote(folder), check=False)
-            self.ram_staging = ""
-            folder = self._staging(size)
-            send(folder)
-        return folder
 
     def _written(self, path, data, digest, key):
         """Check what the printer says it holds now, and remember it in the hash cache."""
@@ -373,8 +337,8 @@ class SSHPrinter:
                 self.hash_cache.drop(path)
 
     def install(self, data, path, owner, group, mode):
-        folder = self._upload(len(data), lambda f: self.sftp.putfo(io.BytesIO(data), posixpath.join(f, "upload")))
-        tmp = posixpath.join(folder, "upload")
+        tmp = posixpath.join(self._staging(), "upload")
+        self.sftp.putfo(io.BytesIO(data), tmp)
         self._units = None  # what was remembered about services may be out of date now
         # one command: write, then print the digest and the identity of the file as it is on the printer
         out = self._run("%s && rm -f %s && sha256sum %s && find -L %s -maxdepth 0 -printf %s" % (
@@ -384,8 +348,14 @@ class SSHPrinter:
         parts = out[1].rsplit("|", 3) if len(out) > 1 else []
         self._written(path, data, digest, "|".join(parts[1:]))
 
-    def _pack(self, items, folder):
-        """The upload for install_many: the files, numbered, and apply.sh, which writes them from `folder`."""
+    def install_many(self, items, sending, written):
+        """Put many files [(path, data, owner, group, mode)] on the printer: one upload for all of them, then one
+        command that writes them one after another. sending() is called when the printer is about to start writing,
+        written(path) after each file the printer reports back and that matches."""
+        staging = self._staging()
+        folder = posixpath.join(staging, "batch")
+        pack = posixpath.join(staging, "batch.tar")
+        apply = posixpath.join(folder, "apply.sh")
         script = ["set -e"]
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode="w", format=tarfile.GNU_FORMAT) as tar:
@@ -404,21 +374,10 @@ class SSHPrinter:
                               % (n, shlex.quote(path), shlex.quote(path)))
             add("apply.sh", ("\n".join(script) + "\n").encode("utf-8"))
         archive.seek(0)
-        return archive
-
-    def install_many(self, items, sending, written):
-        """Put many files [(path, data, owner, group, mode)] on the printer: one upload for all of them, then one
-        command that writes them one after another. sending() is called when the printer is about to start writing,
-        written(path) after each file the printer reports back and that matches."""
-        def send(staging):
-            folder, pack = posixpath.join(staging, "batch"), posixpath.join(staging, "batch.tar")
-            self.sftp.putfo(self._pack(items, folder), pack)
-            # -b 2048: tar writes in 1 MiB pieces instead of 10 KiB, several times faster on the "sync" disk
-            self._run("rm -rf %s && mkdir %s && tar -b 2048 -xf %s -C %s && rm -f %s" % tuple(
-                shlex.quote(x) for x in (folder, folder, pack, folder, pack)))
-
-        staging = self._upload(sum(len(item[1]) for item in items), send)
-        apply = posixpath.join(staging, "batch", "apply.sh")
+        self.sftp.putfo(archive, pack)
+        # -b 2048: tar writes in 1 MiB pieces instead of 10 KiB, several times faster on the printer's "sync" disk
+        self._run("rm -rf %s && mkdir %s && tar -b 2048 -xf %s -C %s && rm -f %s" % tuple(
+            shlex.quote(x) for x in (folder, folder, pack, folder, pack)))
         self._units = None
         sending()
         # 2>&1: one stream to read, so error text can never fill a second one and stall the printer's shell
@@ -574,10 +533,9 @@ class SSHPrinter:
     def close(self):
         if self.hash_cache is not None:
             self.hash_cache.save()
-        folders = [f for f in (self.staging, self.ram_staging) if f]
-        if folders:
-            self._run("rm -rf %s" % " ".join(shlex.quote(f) for f in folders), sudo=True, check=False)
-        self.staging = self.ram_staging = None
+        if self.staging:
+            self._run("rm -rf %s" % shlex.quote(self.staging), sudo=True, check=False)
+            self.staging = None
         self.client.close()
 
 

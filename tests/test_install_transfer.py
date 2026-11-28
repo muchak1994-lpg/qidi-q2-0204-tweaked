@@ -137,9 +137,6 @@ class RealCommandsTest(unittest.TestCase):
         self.who = (pwd.getpwuid(os.getuid()).pw_name, grp.getgrgid(os.getgid()).gr_name)
         self.root = self.tmp / "printer files"  # a space: every path must be quoted
         self.root.mkdir()
-        self.memory = self.tmp / "printer memory"  # stands for /dev/shm: the tests never touch the real one
-        self.memory.mkdir()
-        self.p.ram_dir = str(self.memory)
 
     def tool(self, name, script):
         path = self.bin / name
@@ -305,59 +302,12 @@ class RealCommandsTest(unittest.TestCase):
             self.p.install_many([self.item("a", b"1")], lambda: log.append("sending"), log.append)
         self.assertEqual(log, [])
 
-    # where the upload waits before it is written into place
-    def uploads_in_memory(self):
-        return [p for p in self.client.uploads if p.startswith(str(self.memory))]
-
-    def test_a_small_upload_waits_in_the_printer_memory(self):
-        self.many([self.item("a", b"1" * 100)])
+    def test_an_upload_waits_on_the_disk_never_in_the_printer_memory(self):
+        # the printer has little memory: the installer takes none of it for its temporary files
+        self.many([self.item("a", b"1")])
         self.put("b", b"2")
-        self.assertEqual((len(self.client.uploads), len(self.uploads_in_memory())), (2, 2))
-        self.assertEqual((self.content("a"), self.content("b")), (b"1" * 100, b"2"))
-
-    def test_a_big_upload_waits_on_the_disk(self):
-        with mock.patch.object(install, "RAM_BYTES", 8):
-            self.many([self.item("a", b"1" * 100)])
-            self.put("b", b"2" * 100)
-        self.assertEqual(self.uploads_in_memory(), [])
-        self.assertEqual((self.content("a"), self.content("b")), (b"1" * 100, b"2" * 100))
-
-    def test_with_too_little_free_memory_the_disk_is_used(self):
-        with mock.patch.object(install, "RAM_FREE_KB", 10 ** 12):
-            self.many([self.item("a", b"1")])
-        self.assertEqual(self.uploads_in_memory(), [])
-        self.assertEqual(self.content("a"), b"1")
-
-    def test_without_a_memory_folder_the_disk_is_used(self):
-        self.p.ram_dir = str(self.tmp / "not there")
-        self.many([self.item("a", b"1")])
-        self.assertEqual(self.content("a"), b"1")
-
-    def test_if_the_memory_fails_the_upload_is_repeated_on_the_disk(self):
-        self.break_tool("tar", str(self.memory))  # unpacking there fails, as with a full memory
-        self.assertEqual(self.many([self.item("a", b"1")]), ["sending", "a"])
-        self.many([self.item("b", b"2")])  # the next one goes straight to the disk
-        self.assertEqual((self.content("a"), self.content("b")), (b"1", b"2"))
-        self.assertEqual(len(self.uploads_in_memory()), 1)
-        self.assertEqual(list(self.memory.iterdir()), [])
-
-    def test_the_leftovers_of_a_broken_run_leave_the_memory(self):
-        old = self.memory / "q2t.OLDRUN"
-        old.mkdir()
-        (old / "batch.tar").write_bytes(b"half")
-        other = self.memory / "someone else's file"
-        other.write_bytes(b"keep")
-        self.many([self.item("a", b"1")])
-        self.assertEqual((old.exists(), other.exists()), (False, True))
-
-    def test_closing_removes_the_temporary_folders(self):
-        with mock.patch.object(install, "RAM_BYTES", 8):
-            self.many([self.item("a", b"1")])  # waits in memory
-            self.many([self.item("b", b"2" * 100)])  # waits on the disk
-        folders = {os.path.dirname(p) for p in self.client.uploads}
-        self.assertEqual(len(folders), 2)
-        self.p.close()
-        self.assertEqual([f for f in folders if os.path.exists(f)], [])
+        self.assertEqual([p for p in self.client.uploads if not p.startswith("/tmp/q2t.")], [])
+        self.assertEqual([c for c in self.client.commands if "/dev/shm" in c or "MemAvailable" in c], [])
 
     def test_the_upload_is_unpacked_in_big_blocks(self):
         # the printer's disk is mounted "sync": every small write waits for the disk
