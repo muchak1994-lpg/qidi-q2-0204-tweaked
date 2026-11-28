@@ -24,7 +24,8 @@ ASKABLE = [STAND_IN["id"]] + OPTIONAL
 
 class DefaultSetTests(unittest.TestCase):
     def test_only_what_needs_a_choice_of_the_user_stays_optional(self):
-        self.assertEqual(sorted(OPTIONAL), ["phone-notifications"])
+        # self-update: a service run as root that downloads and installs releases - never without the user's yes
+        self.assertEqual(sorted(OPTIONAL), ["phone-notifications", "self-update"])
 
     def test_the_screen_window_the_ai_service_modules_and_the_log_come_with_every_install(self):
         selected = {m["id"] for m in install.select([])}

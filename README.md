@@ -10,7 +10,7 @@ Community fixes and small improvements for the **QIDI Q2** 3D printer running fi
 
 ## What it fixes
 
-79 modules (78 installed by default; `phone-notifications` is optional, with `--with`): screen program (print queue from 03.02, update popup off, dark mode for the light,
+80 modules (78 installed by default; `phone-notifications` and `self-update` are optional, with `--with`): screen program (print queue from 03.02, update popup off, dark mode for the light,
 filament drying fixes), Klipper fixes (bed mesh probe retries, homing, fuzzy skin, hotend fan, QIDI Box heaters
 and fan threshold, MCU errors, safe settings saving and more, several from upstream Klipper), macros (Z homing
 guard, load temperature after a hotter filament, drying from Fluidd), Moonraker/Fluidd fixes, stable Ethernet MAC,
@@ -100,6 +100,17 @@ server (ntfy.sh) - no account, no phone number; or your own ntfy server. The ins
 (in the window, and saved in a file `backups/notify-<printer address>-channel.txt` on your PC so it is not lost when the window closes) and sends a test message. `--notify yes|no` answers in advance; uninstall removes it.
 Anyone who knows the secret command channel could resume or cancel a paused print, so keep the settings private.
 
+### Update from Fluidd (optional)
+
+The installer asks whether to add it (or `--with self-update`). When a newer release is published, a window in Fluidd
+offers **Install** (also by hand: `TWEAKED_UPDATE_CHECK`, then `TWEAKED_UPDATE CONFIRM=YES`). The printer downloads the
+release itself, checks the project's signature before it changes anything, updates only the modules it already has,
+waits while a print runs or a heater is on, and puts the old files back if something fails. New modules, the screen
+program, the time zone, generated files and any module whose files you changed yourself still need the installer on
+the PC. Anyone who can open your Fluidd can start an update (only to a release signed with the project's key).
+**Not tried on a printer yet**, and no release is signed yet: until the project's key is made, the printer refuses
+every release.
+
 ## Go back
 
 ```
@@ -110,6 +121,8 @@ Everything is put back from the PC backups (all runs of the installer for that p
 `backups` folder, and run updates from the same project folder); calibration saved since stays.
 Lost the `backups` folder or changed PC? `py tools/install.py uninstall --from-stock --host PRINTER_IP`
 puts QIDI's originals from the official package back instead.
+**After an update from Fluidd** uninstall with the newest version of the project: it knows the newer files and also
+removes the ones the update added (an older copy says so and changes nothing).
 
 **Other modifications on the printer?** The installer only accepts files that are QIDI's 01.01.02.04 originals
 or a version of ours. If you installed other fixes, re-install 01.01.02.04 from USB first

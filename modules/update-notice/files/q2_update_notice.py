@@ -3,7 +3,9 @@
 # Copyright (C) 2026 muchak1994-lpg (QIDI Q2 02.04 Tweaked) - with Claude (Anthropic) and Codex "Stefan" (OpenAI)
 """update-notice: every 12 hours asks GitHub for the latest release of this project and, when it is newer than the version
 installed on the printer, shows ONE message per release (red line in the Fluidd console, the window on the printer screen
-and, when phone-notifications is installed, a phone message). It never downloads or installs anything.
+and, when phone-notifications is installed, a phone message). It never downloads or installs anything. With the
+self-update module and a release that carries an update bundle, it also opens a window in Fluidd with an Install button
+(which runs the update module's own command, after the owner's click).
 
 What leaves the printer: one HTTPS GET of the public "latest release" address (User-Agent "q2-update-notice"), nothing else.
 The message is only built from a tag that is plain digits (x.y.z), so nothing from the internet reaches a G-code line.
@@ -16,6 +18,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -44,9 +47,22 @@ def text_of(version):
     return ".".join(str(x) for x in version)
 
 
-def message(latest, current):
+def message(latest, current, can_update=False):
+    if can_update:  # the self-update module is installed and the release carries an update bundle
+        return ("New TWEAKED version %s (currently %s). Open Fluidd and press Install in the window, or run "
+                "TWEAKED_UPDATE_CHECK." % (text_of(latest), text_of(current)))
     return ("New TWEAKED version %s (currently %s). Download and install with the help of a computer."
             % (text_of(latest), text_of(current)))
+
+
+def window(latest, current):
+    """The question in Fluidd's window with two buttons: the same one the updater opens (q2_update.offer)."""
+    return ['action:prompt_begin Tweaked update',
+            'action:prompt_text New version %s is ready (you have %s). Install it now? The printer must be idle.'
+            % (text_of(latest), text_of(current)),
+            'action:prompt_button Install|TWEAKED_UPDATE CONFIRM=YES|primary',
+            'action:prompt_footer_button Not now|TWEAKED_UPDATE_LATER',
+            'action:prompt_show']
 
 
 def _get_json(url, timeout):
@@ -71,6 +87,7 @@ class Notice:
         self.next_fetch = clock() + FIRST_DELAY
         self.next_busy = 0
         self.pending = None
+        self.bundle = False
 
     # --- small helpers -------------------------------------------------------------------------------------------
     def _read(self, name):
@@ -84,11 +101,22 @@ class Notice:
 
     def latest(self):
         """The newest published release as a tuple, or None (drafts, pre-releases and odd tags do not count);
-        raises when GitHub cannot be reached."""
-        data = _get_json(self.release_url, 10)
+        raises when GitHub cannot be reached. self.bundle: it carries the files the update from Fluidd needs."""
+        self.bundle = False
+        try:
+            data = _get_json(self.release_url, 10)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:  # no release at all: not a failure, look again at the usual time
+                return None
+            raise
         if not isinstance(data, dict) or data.get("draft") or data.get("prerelease"):
             return None
-        return parse_version(data.get("tag_name"))
+        found = parse_version(data.get("tag_name"))
+        if found is not None:
+            names = {"q2-update-%s.%s" % (text_of(found), end) for end in ("manifest.json", "manifest.json.sig", "zip")}
+            assets = data.get("assets") if isinstance(data.get("assets"), list) else []
+            self.bundle = names <= {a.get("name") for a in assets if isinstance(a, dict)}
+        return found
 
     def busy(self):
         try:
@@ -98,15 +126,18 @@ class Notice:
             return True
         return state in ("printing", "paused")
 
-    def has_phone_module(self):
+    def has_object(self, name):
         try:
-            names = _get_json(self.moonraker + "/printer/objects/list", 5)["result"]["objects"]
-            return "gcode_macro _TWEAKED_NOTIFY" in names
+            return name in _get_json(self.moonraker + "/printer/objects/list", 5)["result"]["objects"]
         except Exception:
             return False
 
+    def has_phone_module(self):
+        return self.has_object("gcode_macro _TWEAKED_NOTIFY")
+
     def announce(self, latest, current):
-        text = message(latest, current)
+        can_update = self.bundle and self.has_object("gcode_macro TWEAKED_UPDATE")
+        text = message(latest, current, can_update)
         _post_script(self.moonraker, 'RESPOND TYPE=error MSG="%s"' % text)  # raises: nothing is marked as done
         try:
             if self.has_phone_module():
@@ -115,6 +146,12 @@ class Notice:
                              % (t, text, t, t * 6))
         except Exception:
             pass  # the phone message is a bonus; the screen already got the news
+        if can_update:
+            try:
+                for line in window(latest, current):
+                    _post_script(self.moonraker, 'RESPOND TYPE=command MSG="%s"' % line)
+            except Exception:
+                pass  # the red line says what to do
         (self.dir / "announced").write_text(text_of(latest) + "\n", encoding="utf-8")
 
     # --- one decision --------------------------------------------------------------------------------------------

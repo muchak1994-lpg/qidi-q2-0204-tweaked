@@ -1381,12 +1381,111 @@ def merged_record(found):
     return files, [a for run in reversed(actions) for a in reversed(run)], complete
 
 
+# ------------------------------------------------------------------ after an update from Fluidd (module self-update)
+UPDATE_VERSION = "/usr/local/lib/q2-update/VERSION"  # the update writes this file last
+UPDATE_SERVICES = ["q2-update.path", "q2-update.service"]
+UPDATE_FOLDERS = ("/var/lib/q2-update", "/usr/local/lib/q2-update")  # its notes and requests; the folder of its files
+
+
+def version_numbers(text):
+    m = re.match(r"^(\d+)\.(\d+)\.(\d+)$", text.strip())
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def check_not_newer(p):
+    """After an update from Fluidd the printer can be ahead of this copy of the project, which then cannot know its
+    files: it would call them changed by somebody else, or leave half of them behind."""
+    data = p.read(UPDATE_VERSION)
+    there = version_numbers(data.decode("utf-8", "replace")) if data else None
+    here = version_numbers(VERSION)
+    if there and here and there > here:
+        raise InstallError("this printer runs Tweaked %s and this copy of the project is %s: get the newest version of "
+                           "the project and run it again (nothing was changed)."
+                           % (".".join(map(str, there)), VERSION))
+
+
+def is_our_version(p, path, mods, history):
+    """True when the printer's file is a version of ours: one this copy lists as released, or QIDI's original with only
+    our modules' changes in it (an update on a printer without some module makes results that are on no list)."""
+    if p.sha(path) in history.get(path, []):
+        return True
+    stock = firmware.load_index()["files"].get(path, {}).get("sha256")
+    editors = [m for m in mods if m.get("files", {}).get(path, {}).get("edits") and "source" not in m["files"][path]]
+    return bool(stock and editors) and sha(strip_config_edits(p.read(path), editors, path)) == stock
+
+
+def take_out(data, mods, path):
+    """Reverse the change every module made to a configuration file, in the version the PC wrote or in the one a later
+    update wrote (the longest that fits first: a shorter one can be part of it). BuildError: a module's lines are gone."""
+    for m in reversed(mods):
+        spec = m["files"][path]
+        versions = [edits for edits in [spec.get("edits", [])] + spec.get("previous", []) if edits]
+        problem = build.BuildError("%s: no change of %s is known" % (path, m["id"]))
+        for edits in sorted(versions, key=lambda edits: -sum(len(new) for _, new in edits)):
+            try:
+                data = build.apply_edits(data, [[new, old] for old, new in reversed(edits)],
+                                         "%s: %s" % (m["id"], path), any_eol=True)
+                break
+            except build.BuildError as exc:
+                problem = exc
+        else:
+            raise problem
+    return data
+
+
+def remove_added_by_update(p, mods, listed, history):
+    """What an update added or changed that no PC backup lists. Called only when the first install is among the backups:
+    then none of these files was ours before, so our new files go, QIDI's files get their original back and our lines
+    leave the configuration files."""
+    index = firmware.load_index()["files"]
+    paths = {}
+    for m in mods:
+        for path, spec in m.get("files", {}).items():
+            if path not in listed and "generator" not in spec:
+                paths.setdefault(path, []).append(m)
+    for path, owners in sorted(paths.items()):
+        config = [m for m in owners if m["files"][path].get("base") == "printer"]
+        if config:
+            data = p.read(path)
+            if data is not None and strip_config_edits(data, config, path) != data:
+                p.install(strip_config_edits(data, config, path), path, *(p.stat(path) or default_owner(path)))
+                print("  restored (changed by an update):", path)
+            continue
+        current = p.sha(path)
+        if current is None or current == index.get(path, {}).get("sha256"):
+            continue
+        sources = {sha((m["_dir"] / m["files"][path]["source"]).read_bytes())
+                   for m in owners if "source" in m["files"][path]}
+        if current not in sources and not is_our_version(p, path, owners, history):
+            print("  left alone (not ours):", path)
+        elif path in index:
+            p.install(firmware.extract(path), path, *(p.stat(path) or default_owner(path)))
+            print("  original back (changed by an update):", path)
+        else:
+            if path.startswith("/etc/systemd/system/"):
+                p.action(["systemctl", "disable", "--now", path.rsplit("/", 1)[-1]], check=False)
+            p.remove(path)
+            print("  removed (added by an update):", path)
+
+
+def remove_update_folders(p):
+    p.action(["rm", "-rf", UPDATE_FOLDERS[0]], check=False)
+    p.action(["rmdir", UPDATE_FOLDERS[1]], check=False)  # stays when something else is in it
+
+
 def do_uninstall(p, backup):
     found = backup if isinstance(backup, list) else [backup]
     confirm_pending(p, found)
     files, all_actions, complete = merged_record(found)
     check_idle(p)
+    check_not_newer(p)
+    project, history = build.load_modules(), load_history()
+    ids = {mid for b in found for mid in json.loads((b / "install.json").read_text(encoding="utf-8")).get("modules", [])}
+    installed = [m for m in project if m["id"] in ids]
+    updater = "self-update" in ids
     remove_retired(p, find_retired(p))
+    if updater:
+        p.action(["systemctl", "stop"] + UPDATE_SERVICES, check=False)  # no update may run while the files go back
     if not complete:
         print("Note: no backup of a first install of this printer was found (lost, or made in another project\n"
               "folder). Files that were already ours before the oldest backup cannot be put back from it;\n"
@@ -1396,19 +1495,27 @@ def do_uninstall(p, backup):
         if entry["kind"] != "config" and p.sha(path) not in (entry["new_sha256"], None):
             if p.sha(path) == entry.get("old_sha256"):
                 continue  # already put back (by a run that stopped because the printer was busy)
-            print("  left alone (changed since install):", path)
-            continue
+            if not is_our_version(p, path, project, history):  # a later version of ours goes back like this one
+                print("  left alone (changed since install):", path)
+                continue
         if entry["kind"] == "config":
             # take our edits out of the file as it is now (keeps calibration saved since)
             edits = entry.get("_edits") or {mid: backup for mid in entry["modules"]}
-            mods = [{"id": mid, "files": {path: json.loads((b / "modules.json").read_text())[mid][path]}}
-                    for mid, b in edits.items()]  # in the order the modules were first installed
+            mods = []  # in the order the modules were first installed
+            for mid, b in edits.items():
+                spec = dict(json.loads((b / "modules.json").read_text())[mid][path])
+                later = next((m["files"].get(path, {}) for m in project if m["id"] == mid), {})
+                spec["previous"] = spec.get("previous", []) + [later.get("edits", [])] + later.get("previous", [])
+                mods.append({"id": mid, "files": {path: spec}})
             current = p.read(path)
             try:
-                old = apply_config_edits(current, mods, path, reverse=True)
+                old = take_out(current, mods, path)
             except build.BuildError:
                 print("  left alone (our edits not found):", path)
                 continue
+            if updater:  # lines a later update added for another installed module
+                old = strip_config_edits(old, [m for m in installed if m["id"] not in edits
+                                               and m.get("files", {}).get(path, {}).get("base") == "printer"], path)
             owner, group, mode = entry["stat"]
             p.install(old, path, owner, group, mode)
         elif "old_sha256" in entry:
@@ -1418,11 +1525,15 @@ def do_uninstall(p, backup):
         else:
             p.remove(path)
         print("  restored:", path)
+    if updater and complete:
+        remove_added_by_update(p, installed, set(files), history)
     check_idle_before_restart(p, "the uninstall")
     for action in all_actions:
         undo = undo_action(action)
         if undo:
             p.action(undo, check=False)
+    if updater:
+        remove_update_folders(p)
     p.action(["systemctl", "daemon-reload"], check=False)
     for name in RESTART_ORDER:
         p.restart(name)
@@ -1434,7 +1545,11 @@ def do_uninstall_stock(p, selected):
 
     Only files that are a version of ours are touched; anything else is reported and left."""
     check_idle(p)
+    check_not_newer(p)
     remove_retired(p, find_retired(p))
+    updater = any(m["id"] == "self-update" for m in selected)
+    if updater:
+        p.action(["systemctl", "stop"] + UPDATE_SERVICES, check=False)
     files, owners = build.build(selected)
     index = firmware.load_index()["files"]
     history = load_history()
@@ -1488,6 +1603,8 @@ def do_uninstall_stock(p, selected):
             undo = undo_action(action)
             if undo:
                 p.action(undo, check=False)
+    if updater:
+        remove_update_folders(p)
     p.action(["systemctl", "daemon-reload"], check=False)
     for name in RESTART_ORDER:
         p.restart(name)
@@ -1649,6 +1766,7 @@ def main(argv=None):
         if isinstance(p, SSHPrinter):
             p.use_hash_cache(HashCache(hash_cache_file(_printer_id(p), args.host)), rehash=args.rehash)
         check_printer(p, require_idle=args.command != "plan")
+        check_not_newer(p)  # before anything: an older copy of the project must not touch a printer updated since
         if args.command == "uninstall":
             if args.from_stock:
                 remove_notify(p)

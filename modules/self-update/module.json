@@ -1,0 +1,32 @@
+{
+ "id": "self-update",
+ "order": 165,
+ "default": false,
+ "question": "Update Tweaked from Fluidd (an Install button; only releases signed with the project's key)?",
+ "title": "Update Tweaked from Fluidd: the printer downloads a signed release and installs it on your click",
+ "files": {
+  "/usr/local/lib/q2-update/q2_update.py": {"source": "files/q2_update.py"},
+  "/usr/local/lib/q2-update/ed25519.py": {"source": "../../tools/ed25519.py"},
+  "/usr/local/lib/q2-update/local_printer.py": {"source": "../../tools/local_printer.py"},
+  "/usr/local/lib/q2-update/install.py": {"source": "../../tools/install.py"},
+  "/usr/local/lib/q2-update/build.py": {"source": "../../tools/build.py"},
+  "/usr/local/lib/q2-update/firmware.py": {"source": "../../tools/firmware.py"},
+  "/usr/local/lib/q2-update/notify_setup.py": {"source": "../../tools/notify_setup.py"},
+  "/usr/local/lib/q2-update/orca_profiles.py": {"source": "../../tools/orca_profiles.py"},
+  "/usr/local/lib/q2-update/orca_machine_hook.py": {"source": "../../tools/orca_machine_hook.py"},
+  "/usr/local/lib/q2-update/tailscale_setup.py": {"source": "../../tools/tailscale_setup.py"},
+  "/usr/local/lib/q2-update/release.public": {"source": "files/release.public"},
+  "/usr/local/lib/q2-update/VERSION": {"source": "files/VERSION"},
+  "/etc/systemd/system/q2-update.path": {"source": "files/q2-update.path"},
+  "/etc/systemd/system/q2-update.service": {"source": "files/q2-update.service"},
+  "/etc/tmpfiles.d/q2-update.conf": {"source": "files/q2-update.tmpfiles"},
+  "/home/qidi/printer_data/config/klipper-macros-qd/q2_update.cfg": {"source": "files/q2_update.cfg"}
+ },
+ "actions": [
+  ["systemd-tmpfiles", "--create", "/etc/tmpfiles.d/q2-update.conf"],
+  ["systemctl", "daemon-reload"],
+  ["systemctl", "enable", "--now", "q2-update.path"]
+ ],
+ "restart": ["klipper"],
+ "note": "OPTIONAL and not yet run on a printer. Fluidd macros: TWEAKED_UPDATE_CHECK looks for a newer release and, when there is one, opens a window with an Install button; TWEAKED_UPDATE CONFIRM=YES installs it. The macros only drop an empty request file; a root service (q2-update, started by a path unit) does the work. It asks GitHub for the newest published release of this project, downloads the manifest and its signature and checks the Ed25519 signature with the public key installed here BEFORE believing anything in it, then downloads the zip to the disk and checks its size and SHA-256, and every file's. Only modules that are already installed here are updated, with the installer's own code: a module that is not installed is not added; one whose files are in a state it does not know is left alone and named (use the PC installer), and so is every module that shares a QIDI code file with it; modules only the PC installer handles (screen program, time zone, generated files) are not touched. Never while a print runs or is paused or a heater is on (if a print starts after the files are written, the restart waits for the next TWEAKED_UPDATE CONFIRM=YES or a power cycle), never on other QIDI firmware than the release is for, never without the click. Old files are saved first; if anything fails, or Klipper is not ready within four minutes after the restart, they are put back; an update cut off by a power cut is undone at the next run. After a finished update nothing of it stays on the printer but the new files. The public key in the project is a placeholder (zeros) until the owner has made a key, and a placeholder key refuses every release."
+}
