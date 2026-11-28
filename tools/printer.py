@@ -20,6 +20,7 @@ Needs: pip install -r requirements.txt  (paramiko)
 import argparse
 import getpass
 import json
+import socket
 import sys
 from pathlib import Path
 
@@ -28,6 +29,7 @@ import firmware  # noqa: E402
 
 MANIFEST_PATH = "/home/qidi/update/firmware_manifest.json"
 CHECK_ROOTS = ("/home/qidi/klipper/klippy", "/home/qidi/QIDI_Client/bin")
+SEND_BUFFER = 4 * 1024 * 1024  # of the SSH connection on Windows, see _faster_upload
 
 
 def _client():
@@ -61,6 +63,17 @@ def connect_with_key(host, user, port=22):
         if "No authentication methods available" in str(exc):  # no key on this PC
             return None
         raise
+    return _faster_upload(client)
+
+
+def _faster_upload(client):
+    """Windows gives a connection a 64 KB send buffer, too small for a printer far away: over Tailscale, uploads ran at
+    about half speed. Linux and macOS size the buffer by themselves (setting it there would cap it)."""
+    if sys.platform == "win32":
+        try:
+            client.get_transport().sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, SEND_BUFFER)
+        except (AttributeError, OSError):
+            pass  # only the speed is at stake
     return client
 
 
@@ -74,7 +87,7 @@ def connect(host, user, port=22, password=None):
     client = _client()
     client.connect(host, port=port, username=user, password=password,
                    timeout=15, allow_agent=False, look_for_keys=False, compress=True)
-    return client
+    return _faster_upload(client)
 
 
 class _AskHostKey:

@@ -13,6 +13,7 @@ import contextlib
 import io
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -136,6 +137,9 @@ class RealCommandsTest(unittest.TestCase):
         self.who = (pwd.getpwuid(os.getuid()).pw_name, grp.getgrgid(os.getgid()).gr_name)
         self.root = self.tmp / "printer files"  # a space: every path must be quoted
         self.root.mkdir()
+        self.memory = self.tmp / "printer memory"  # stands for /dev/shm: the tests never touch the real one
+        self.memory.mkdir()
+        self.p.ram_dir = str(self.memory)
 
     def tool(self, name, script):
         path = self.bin / name
@@ -301,6 +305,66 @@ class RealCommandsTest(unittest.TestCase):
             self.p.install_many([self.item("a", b"1")], lambda: log.append("sending"), log.append)
         self.assertEqual(log, [])
 
+    # where the upload waits before it is written into place
+    def uploads_in_memory(self):
+        return [p for p in self.client.uploads if p.startswith(str(self.memory))]
+
+    def test_a_small_upload_waits_in_the_printer_memory(self):
+        self.many([self.item("a", b"1" * 100)])
+        self.put("b", b"2")
+        self.assertEqual((len(self.client.uploads), len(self.uploads_in_memory())), (2, 2))
+        self.assertEqual((self.content("a"), self.content("b")), (b"1" * 100, b"2"))
+
+    def test_a_big_upload_waits_on_the_disk(self):
+        with mock.patch.object(install, "RAM_BYTES", 8):
+            self.many([self.item("a", b"1" * 100)])
+            self.put("b", b"2" * 100)
+        self.assertEqual(self.uploads_in_memory(), [])
+        self.assertEqual((self.content("a"), self.content("b")), (b"1" * 100, b"2" * 100))
+
+    def test_with_too_little_free_memory_the_disk_is_used(self):
+        with mock.patch.object(install, "RAM_FREE_KB", 10 ** 12):
+            self.many([self.item("a", b"1")])
+        self.assertEqual(self.uploads_in_memory(), [])
+        self.assertEqual(self.content("a"), b"1")
+
+    def test_without_a_memory_folder_the_disk_is_used(self):
+        self.p.ram_dir = str(self.tmp / "not there")
+        self.many([self.item("a", b"1")])
+        self.assertEqual(self.content("a"), b"1")
+
+    def test_if_the_memory_fails_the_upload_is_repeated_on_the_disk(self):
+        self.break_tool("tar", str(self.memory))  # unpacking there fails, as with a full memory
+        self.assertEqual(self.many([self.item("a", b"1")]), ["sending", "a"])
+        self.many([self.item("b", b"2")])  # the next one goes straight to the disk
+        self.assertEqual((self.content("a"), self.content("b")), (b"1", b"2"))
+        self.assertEqual(len(self.uploads_in_memory()), 1)
+        self.assertEqual(list(self.memory.iterdir()), [])
+
+    def test_the_leftovers_of_a_broken_run_leave_the_memory(self):
+        old = self.memory / "q2t.OLDRUN"
+        old.mkdir()
+        (old / "batch.tar").write_bytes(b"half")
+        other = self.memory / "someone else's file"
+        other.write_bytes(b"keep")
+        self.many([self.item("a", b"1")])
+        self.assertEqual((old.exists(), other.exists()), (False, True))
+
+    def test_closing_removes_the_temporary_folders(self):
+        with mock.patch.object(install, "RAM_BYTES", 8):
+            self.many([self.item("a", b"1")])  # waits in memory
+            self.many([self.item("b", b"2" * 100)])  # waits on the disk
+        folders = {os.path.dirname(p) for p in self.client.uploads}
+        self.assertEqual(len(folders), 2)
+        self.p.close()
+        self.assertEqual([f for f in folders if os.path.exists(f)], [])
+
+    def test_the_upload_is_unpacked_in_big_blocks(self):
+        # the printer's disk is mounted "sync": every small write waits for the disk
+        self.many([self.item("a", b"1")])
+        unpack = [c for c in self.client.commands if " -xf " in c]
+        self.assertTrue(unpack and all("tar -b 2048 -xf " in c for c in unpack), unpack)
+
 
 class RealCommandsWithPasswordTest(RealCommandsTest):
     password = "secret"  # sudo asks: the password goes on standard input
@@ -465,6 +529,38 @@ class CompressionTest(unittest.TestCase):
 
     def test_the_password_login_is_compressed(self):
         self.assertTrue(self.connect(lambda: printer.connect("h", "mks", password="x"))["compress"])
+
+
+class SendBufferTest(unittest.TestCase):
+    """Windows gives a connection a 64 KB send buffer: to a printer far away an upload then runs at about half speed."""
+    logins = (lambda self: printer.connect_with_key("h", "mks"),
+              lambda self: printer.connect("h", "mks", password="x"))
+
+    def connect(self, system, login, sock=None):
+        client = mock.Mock()
+        if sock is not None:
+            client.get_transport.return_value.sock = sock
+        fake = mock.Mock(AuthenticationException=KeyError, SSHException=ValueError)
+        with mock.patch.object(printer, "_client", lambda: client), \
+                mock.patch.dict(sys.modules, {"paramiko": fake}), mock.patch.object(sys, "platform", system):
+            self.assertIs(login(self), client)
+        return client.get_transport.return_value.sock
+
+    def test_on_windows_both_logins_get_a_bigger_send_buffer(self):
+        for login in self.logins:
+            sock = self.connect("win32", login)
+            sock.setsockopt.assert_called_once_with(socket.SOL_SOCKET, socket.SO_SNDBUF, 4 * 1024 * 1024)
+
+    def test_linux_and_macos_keep_choosing_the_buffer_themselves(self):
+        for system in ("linux", "darwin"):
+            for login in self.logins:
+                self.connect(system, login).setsockopt.assert_not_called()
+
+    def test_a_connection_that_refuses_it_is_still_used(self):
+        refusing = mock.Mock()
+        refusing.setsockopt.side_effect = OSError("not supported")
+        for sock in (refusing, object()):  # object(): a connection through a proxy command has no such call
+            self.connect("win32", self.logins[0], sock)
 
 
 if __name__ == "__main__":
