@@ -59,6 +59,8 @@ class Remote:
             self.commands.append(command)
         if command.startswith("mktemp"):
             return b"/tmp/q2t.test\n"
+        if command.startswith("set -- "):  # is memory free for an upload? this stand-in says no (uploads use /tmp)
+            return None
         if command.startswith("find "):
             paths = [t for t in shlex.split(command.split(" -maxdepth")[0])[1:] if t != "-L"]
             return "".join(self.ident(p) + "\n" for p in paths if p in self.files).encode()
@@ -101,7 +103,7 @@ class Sftp:
 def make(files, cache=None, rehash=False):
     remote = Remote(files)
     p = install.SSHPrinter.__new__(install.SSHPrinter)
-    p.client, p.password, p.sftp, p.staging = None, None, Sftp(remote), None
+    p.client, p.password, p.sftp, p.staging, p.ram_staging = None, None, Sftp(remote), None, None
     p._run = remote.run
     p.use_hash_cache(cache if cache is not None else install.HashCache(None), rehash=rehash)
     return p, remote
@@ -188,7 +190,7 @@ class HashCacheTests(unittest.TestCase):
     def test_without_a_cache_the_old_way_still_works(self):
         remote = Remote(FILES)
         p = install.SSHPrinter.__new__(install.SSHPrinter)
-        p.client, p.password, p.sftp, p.staging = None, None, Sftp(remote), None
+        p.client, p.password, p.sftp, p.staging, p.ram_staging = None, None, Sftp(remote), None, None
         p._run = remote.run
         self.assertEqual(p.sha_many(list(FILES)), {k: digest(v) for k, v in FILES.items()})
         self.assertEqual(remote.count("find"), 0)
