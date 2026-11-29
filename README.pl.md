@@ -95,8 +95,10 @@ instalator jeszcze raz albo przez SSH: `sudo tailscale up --accept-dns=false --h
 Instalator pyta, czy ją dodać (albo `--with self-update`). Gdy pojawi się nowsze wydanie, okienko we Fluidd daje
 przycisk **Install** (ręcznie: `TWEAKED_UPDATE_CHECK`, potem `TWEAKED_UPDATE CONFIRM=YES`). Drukarka sama pobiera
 wydanie, sprawdza podpis projektu, zanim cokolwiek zmieni, aktualizuje tylko moduły, które już ma, nie rusza niczego
-podczas druku ani grzania, a przy błędzie przywraca stare pliki. Nowe moduły, program ekranu, strefa czasowa, pliki
-generowane i moduły z plikami zmienionymi ręcznie nadal wymagają instalatora na komputerze. Aktualizację (tylko do
+podczas druku ani grzania, a przy błędzie przywraca stare pliki. Jeśli w trakcie aktualizacji zniknie prąd i Klipper
+nie potrafi potem wystartować, drukarka po włączeniu sama ją dokończy albo cofnie (daj jej około dziesięciu minut);
+jeśli Klipper wstanie normalnie, konsola poprosi o `TWEAKED_UPDATE CONFIRM=YES`. Nowe moduły, program ekranu, strefa
+czasowa, pliki generowane i moduły z plikami zmienionymi ręcznie nadal wymagają instalatora na komputerze. Aktualizację (tylko do
 wydania podpisanego kluczem projektu) może uruchomić każdy, kto otworzy Twojego Fluidda. **Jeszcze niesprawdzone na
 drukarce**, żadne wydanie nie jest jeszcze podpisane: dopóki klucz projektu nie powstanie, drukarka odrzuca każde
 wydanie.

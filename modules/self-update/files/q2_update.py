@@ -3,9 +3,13 @@
 # Copyright (C) 2026 muchak1994-lpg (QIDI Q2 02.04 Tweaked) - with Claude (Anthropic)
 """self-update: install a newer Tweaked release on the printer itself, started from Fluidd.
 
-Runs as root, only when the owner asked (a request file written by a Fluidd macro).
+Runs as root, only on a request file: written by a Fluidd macro when the owner asks, or at the start of the printer
+by the unit q2-update-resume when an update is not finished.
     q2_update.py serve      process the request files (what the systemd path unit starts)
 Python 3.9, standard library plus the installer files that are installed next to this script.
+
+At the start of the printer, an unfinished update is finished or undone by itself only while Klipper is in error or
+shut down (nothing can print then, and the macros do not work). With a ready Klipper the owner is told to run it.
 
 What an update does, in order (nothing on the printer changes before step 5):
   1. an earlier update that still waits for a restart, or was cut off, is finished or undone first
@@ -618,7 +622,7 @@ class Updater:
             if self._all_written(record):
                 self._save_pending(dict(pending, stage="restart"))
                 return ("Tweaked %s: the new files are in place, the restart waits because the printer is busy. After "
-                        "the print run TWEAKED_UPDATE CONFIRM=YES, or switch the printer off and on." % pending["version"])
+                        "the print run TWEAKED_UPDATE CONFIRM=YES." % pending["version"])
             raise self._take_back(pending, "the update")
         except Exception as exc:
             self.say("Tweaked update failed: %s - putting the old files back." % first_line(exc))
@@ -653,6 +657,47 @@ class Updater:
         raise UpdateError("Klipper is not ready %d s after the restart" % KLIPPER_WAIT)
 
     # --- an update that is not finished -----------------------------------------------------------------------------
+    def resume(self):
+        """After a start of the printer with an unfinished update. Klipper in error or shut down: nothing can print and
+        the macros do not work, so it is finished or undone now. Ready: the owner decides, because a restart could end a
+        print that is being resumed after a power cut. An update whose files Klipper has once started with is never
+        undone by itself: a later fault is not its doing."""
+        shutil.rmtree(str(self.state / "download"), ignore_errors=True)  # a zip left by the cut-off run
+        done = "Tweaked update, after the start of the printer: %s"
+        try:
+            pending = json.loads(self.pending_file.read_text(encoding="utf-8"))
+            pending["stage"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return done % self.finish_pending()  # it removes a damaged note
+        state = self._state_after_start()
+        if state == "ready":
+            if self._files_in_place(pending):
+                self._save_pending(dict(pending, started=True))
+            return ("Tweaked update: an earlier update is not finished. When the printer is idle, run "
+                    "TWEAKED_UPDATE CONFIRM=YES.")
+        if state is None:
+            raise UpdateError("Klipper did not finish starting in %d s: the earlier update still waits" % KLIPPER_WAIT)
+        if pending.get("started"):
+            raise UpdateError("Klipper is not ready, but it has started with the files of the earlier update before: "
+                              "nothing is undone, look at the printer screen")
+        return done % self.finish_pending()
+
+    def _files_in_place(self, pending):
+        """True when every file of the unfinished update is written."""
+        if pending["stage"] == "restart":
+            return True
+        record = self._record(self.state / "run" / pending["run"]) if pending.get("run") else None
+        return pending["stage"] == "installing" and record is not None and self._all_written(record)
+
+    def _state_after_start(self):
+        """"ready", "error" or "shutdown" once Klipper has finished starting; None when it has not."""
+        for _ in range(max(1, KLIPPER_WAIT // 3)):
+            state = self.install.klipper_state(self.p)
+            if state in ("ready", "error", "shutdown"):
+                return state
+            self.sleep(3)
+        return None
+
     def finish_pending(self):
         """Finish or undo an earlier update. Raises UpdateError when that cannot be done now."""
         try:
@@ -873,7 +918,8 @@ def on_printer(state, lib, say):
 
 
 def serve(state=STATE, lib=LIB, make=None, say=say):
-    """Handle the request files: 'check' looks for a release and offers it, 'apply' installs it."""
+    """Handle the request files: 'check' looks for a release and offers it, 'apply' installs it (finishing an earlier
+    one first), 'resume' (from the start of the printer) finishes or undoes an unfinished one."""
     request = Path(state) / "request"
     names = sorted(x.name for x in request.iterdir()) if request.is_dir() else []
     for name in names:
@@ -885,13 +931,16 @@ def serve(state=STATE, lib=LIB, make=None, say=say):
                 path.unlink()
         except OSError:
             pass
-    if "apply" not in names and "check" not in names:
+    if not {"apply", "check", "resume"} & set(names):
         return 0
     try:
         updater = make() if make else on_printer(state, lib, say)
         if "apply" in names:
             say(updater.run_update())
-        else:
+            return 0
+        if "resume" in names and updater.pending_file.is_file():
+            say(updater.resume())
+        if "check" in names:
             found = updater.check()
             if updater.pending_file.is_file():
                 say("Tweaked update: an earlier update is not finished yet, run TWEAKED_UPDATE CONFIRM=YES.")

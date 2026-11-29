@@ -13,6 +13,7 @@
  "/etc/systemd/system/q2-screen-touch.service": "10367862ff675321c6c0ba3c83b963e3bf7adbc52d41ba686c36bebc60d9acab",
  "/etc/systemd/system/q2-screen.service": "9ee288929daeac08a44f667f1f179018a2b61150c36a9cdfd7a52f4aff9fe568",
  "/etc/systemd/system/q2-update-notice.service": "77f11142e47eaf8a7ed61513be818c838e18a2442bbc799707672a7c583dae3c",
+ "/etc/systemd/system/q2-update-resume.service": "3d883806800d84e981d26c0454a65bfea299391fb7e4211110d57f5e69b3ed6b",
  "/etc/systemd/system/q2-update.path": "6f09f91bea2fc7850baff2198a48014336db146192b036ee6b75e03dc7a7446c",
  "/etc/systemd/system/q2-update.service": "660bb0c5b6c505f7924c290b5d24036ac477550a7148a8a78262cf0647ab54b5",
  "/etc/systemd/system/qidi-tuning.service.d/q2-calm.conf": "ca9e2c336c1a7579866a1284801a94a4e15d75a566c30ac2d4985fd34ad06237",
@@ -238,12 +239,12 @@
  "/usr/local/lib/q2-update/build.py": "271a8f1a77ac9f09f9385fd751a812237b6d312e564467d1e31ac93091c5292b",
  "/usr/local/lib/q2-update/ed25519.py": "29788f1af1bfdb346b6dc184d01b80e653fe196046bc2928896a9d361be7035e",
  "/usr/local/lib/q2-update/firmware.py": "e5792246f2e3032b3f0bd229eea7d22beab3de4a43ff9c54a9856bb7171a77d9",
- "/usr/local/lib/q2-update/install.py": "b63b787ed6e72dfe1428bbca1b22bc2cfeb625f2eebc040cf302cb372d5bdf0e",
+ "/usr/local/lib/q2-update/install.py": "6d2862d11d1f46d2d382fdb2036ab11a4e4d72176a67923cec952dafab17cde1",
  "/usr/local/lib/q2-update/local_printer.py": "9024793292972e38bfccba3cfcc11c52ab397f6f80775abe42dd75c55cac3859",
  "/usr/local/lib/q2-update/notify_setup.py": "733a48f4ca7d8be70049e13990941cca7e8d6981a12ffc3dbea2e1af27e771ff",
  "/usr/local/lib/q2-update/orca_machine_hook.py": "5a570aa6f04cc86f06e4fae1b7e54a95b6b32a72a45ad886b619bbfd1a911d36",
  "/usr/local/lib/q2-update/orca_profiles.py": "a208b97caf914df8b3403de01affc58dee091466f881fd6fcfeefbe46aa51aa9",
- "/usr/local/lib/q2-update/q2_update.py": "5029be1a82274bfe03e7a54ac98c094e9ad3bbe089f5c2789bcf9dadc7fbbbbb",
+ "/usr/local/lib/q2-update/q2_update.py": "499ce9a6297873aa96bf81547ff3f906add8ff545e63fc649ee61b2316d12712",
  "/usr/local/lib/q2-update/release.public": "827d096d92f3deeaa0e8070d79f45beb176768e57a958a1cd325f5f4b754b048",
  "/usr/local/lib/q2-update/tailscale_setup.py": "1938db9c9652c6ccb7e12f0804f136343274ed5fa28995a87515751f814122ab"
 }

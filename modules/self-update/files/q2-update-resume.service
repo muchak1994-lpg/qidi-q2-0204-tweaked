@@ -1,0 +1,12 @@
+[Unit]
+Description=QIDI Q2 Tweaked - after the printer starts, ask for an unfinished update to be finished
+# An update cut off (a power cut) leaves a note. This only drops a request file; q2-update.path starts the updater, which
+# acts by itself only while Klipper is in error or shut down.
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'test ! -e /var/lib/q2-update/pending.json || touch /var/lib/q2-update/request/resume'
+
+[Install]
+WantedBy=multi-user.target

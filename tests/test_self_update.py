@@ -701,6 +701,214 @@ class Interrupted(Case):
         self.assertEqual(self.w.leftovers(), [])
 
 
+class AfterAStart(Case):
+    """After a start of the printer the unit q2-update-resume leaves a request when an update is not finished. Found
+    29.11.2026: a power cut while a release broke Klipper left a printer that nothing could repair (no status to prove it
+    is idle, no macros to start the updater, nothing run at the start)."""
+
+    def klipper_breaks_with_the_new_files(self):
+        new = shipped("1.0.1")[THING]
+        self.w.after_restart = lambda: setattr(self.w, "broken", self.w.get(THING) == new)
+
+    def cut_while_klipper_does_not_come_back(self):
+        """Everything is written, Klipper restarts into an error, and the power goes while the updater waits."""
+        self.klipper_breaks_with_the_new_files()
+        up = self.w.updater()
+
+        def cut(seconds):
+            raise PowerCut()
+        up.sleep = cut
+        with self.assertRaises(PowerCut):
+            up.run_update()
+        self.assertTrue(self.w.broken)
+        self.assertIn("pending.json", self.w.leftovers())
+        zip_left = self.w.state_dir / "download" / "q2-update-1.0.1.zip"  # nothing runs after the power is gone
+        zip_left.parent.mkdir(exist_ok=True)
+        zip_left.write_bytes(b"the downloaded zip")
+        del self.w.commands[:], self.w.said[:]
+
+    def cut_while_writing(self, write):
+        real, calls = self.w.p.install, []
+
+        def cut(data, path, owner, group, mode):
+            calls.append(path)
+            if len(calls) == write:
+                raise PowerCut()
+            real(data, path, owner, group, mode)
+        self.w.p.install = cut
+        with self.assertRaises(PowerCut):
+            self.run_update()
+        self.w.p.install = real
+        del self.w.commands[:], self.w.said[:]
+
+    def start_of_the_printer(self, make=None):
+        """The unit q2-update-resume, then the path unit that sees the request and starts the updater."""
+        request = self.w.state_dir / "request"
+        request.mkdir(exist_ok=True)
+        if (self.w.state_dir / "pending.json").is_file():
+            (request / "resume").write_bytes(b"")
+        return q2u.serve(state=self.w.state_dir, make=make or self.w.updater, say=self.w.said.append)
+
+    def assert_old_files_and_nothing_left(self):
+        for path, data in self.w.old.items():
+            self.assertEqual(self.w.get(path), data, path)
+        self.assertEqual(self.w.leftovers(), [])
+
+    def test_the_printer_puts_the_old_files_back_on_its_own(self):
+        self.cut_while_klipper_does_not_come_back()
+        self.start_of_the_printer()
+        self.assert_old_files_and_nothing_left()
+        self.assertFalse(self.w.broken)
+        self.assertTrue(any("undone" in s for s in self.w.said), self.w.said)
+
+    def test_a_cut_while_writing_that_breaks_klipper_is_undone_at_the_start(self):
+        self.cut_while_writing(5)  # every file but the last (VERSION)
+        old = dict(self.w.old)
+        self.w.broken = True  # the half new, half old files do not load
+        self.w.after_restart = lambda: setattr(
+            self.w, "broken", any(self.w.get(path) != data for path, data in old.items()))
+        self.assertEqual(self.start_of_the_printer(), 0)
+        self.assert_old_files_and_nothing_left()
+        self.assertIn("klipper", self.w.restarts())
+
+    def test_a_klipper_that_is_shut_down_at_the_start_is_handled_like_one_in_error(self):
+        self.cut_while_klipper_does_not_come_back()
+        real = self.w.p.http_json
+
+        def shut_down(path):
+            if path == "/printer/info" and self.w.broken:
+                return {"result": {"state": "shutdown"}}
+            if path.startswith("/printer/objects/query"):
+                return {"result": {"status": {"print_stats": {"state": "standby"}, "extruder": {"target": 0},
+                                              "heater_bed": {"target": 0}}}}
+            return real(path)
+        self.w.p.http_json = shut_down
+        self.start_of_the_printer()
+        self.assert_old_files_and_nothing_left()
+
+    def test_the_start_waits_for_klipper_to_finish_starting(self):
+        self.cut_while_klipper_does_not_come_back()
+        real, starting = self.w.p.http_json, [4]
+
+        def slow(path):
+            if starting[0] > 0:
+                starting[0] -= 1
+                return {"result": {"state": "startup"}} if path == "/printer/info" else {"error": {"code": 503}}
+            return real(path)
+        self.w.p.http_json = slow
+        self.start_of_the_printer()
+        self.assertEqual(starting[0], 0)
+        self.assert_old_files_and_nothing_left()
+
+    def test_with_a_ready_klipper_the_start_changes_nothing_and_says_what_to_run(self):
+        self.cut_while_writing(3)
+        before = {path: self.w.get(path) for path in self.w.old}
+        self.assertEqual(self.start_of_the_printer(), 0)
+        self.assertEqual({path: self.w.get(path) for path in self.w.old}, before)
+        self.assertEqual(self.w.restarts(), [])
+        self.assertIn("pending.json", self.w.leftovers())
+        self.assertTrue(any("TWEAKED_UPDATE CONFIRM=YES" in s for s in self.w.said), self.w.said)
+
+    def test_an_update_klipper_started_with_is_never_undone_by_itself_later(self):
+        self.cut_while_klipper_does_not_come_back()  # everything written
+        self.w.after_restart, self.w.broken = None, False  # at the next start Klipper loads the new files
+        self.assertEqual(self.start_of_the_printer(), 0)
+        self.w.broken = True  # weeks later something else breaks Klipper
+        del self.w.said[:]
+        self.assertEqual(self.start_of_the_printer(), 1)
+        self.assertEqual(self.w.get(THING), shipped("1.0.1")[THING])
+        self.assertEqual(self.w.restarts(), [])
+        self.assertIn("pending.json", self.w.leftovers())
+        self.assertTrue(any("nothing is undone" in s for s in self.w.said), self.w.said)
+
+    def test_a_half_written_update_is_still_undone_after_a_good_start(self):
+        self.cut_while_writing(5)
+        self.assertEqual(self.start_of_the_printer(), 0)  # ready: only the message
+        self.w.broken = True
+        self.w.after_restart = lambda: setattr(self.w, "broken", False)
+        self.start_of_the_printer()
+        self.assert_old_files_and_nothing_left()
+
+    def test_a_klipper_that_never_settles_leaves_everything_for_later(self):
+        for silent in (False, True):
+            if not silent:
+                self.cut_while_writing(3)
+                self.w.klipper_ready = False  # "startup" for as long as it is asked
+            self.w.silent = silent  # or Moonraker does not answer at all
+            before = {path: self.w.get(path) for path in self.w.old}
+            self.assertEqual(self.start_of_the_printer(), 1)
+            self.assertEqual({path: self.w.get(path) for path in self.w.old}, before)
+            self.assertEqual(self.w.restarts(), [])
+            self.assertIn("pending.json", self.w.leftovers())
+            self.assertTrue(any("still waits" in s for s in self.w.said), self.w.said)
+
+    def test_a_second_power_cut_during_the_rollback_is_finished_at_the_next_start(self):
+        self.cut_while_klipper_does_not_come_back()
+        real, calls = self.w.p.install, []
+
+        def cut_again(data, path, owner, group, mode):
+            calls.append(path)
+            if len(calls) == 2:
+                raise PowerCut()
+            real(data, path, owner, group, mode)
+        self.w.p.install = cut_again
+        with self.assertRaises(PowerCut):
+            self.start_of_the_printer()
+        self.w.p.install = real
+        self.start_of_the_printer()
+        self.assert_old_files_and_nothing_left()
+        self.assertFalse(self.w.broken)
+
+    def test_without_an_unfinished_update_the_start_does_nothing(self):
+        def not_needed():
+            raise AssertionError("no updater is needed")
+        self.assertEqual(self.start_of_the_printer(make=not_needed), 0)
+        self.assertEqual((self.w.said, self.w.commands), ([], []))
+
+    def test_a_resume_request_left_after_the_note_is_gone_does_nothing(self):
+        (self.w.state_dir / "request").mkdir()
+        (self.w.state_dir / "request" / "resume").write_bytes(b"")
+        self.assertEqual(q2u.serve(state=self.w.state_dir, make=self.w.updater, say=self.w.said.append), 0)
+        self.assertEqual((self.w.said, self.w.restarts()), ([], []))
+        self.assertEqual(list((self.w.state_dir / "request").iterdir()), [])
+
+
+class StartUnit(unittest.TestCase):
+    UNIT = MOD / "files" / "q2-update-resume.service"
+
+    def command(self):
+        text = self.UNIT.read_text(encoding="utf-8")
+        lines = [line for line in text.splitlines() if line.startswith("ExecStart=")]
+        self.assertEqual(len(lines), 1, text)
+        self.assertTrue(lines[0].startswith("ExecStart=/bin/sh -c '"), lines[0])
+        return text, lines[0][len("ExecStart=/bin/sh -c '"):-1]
+
+    def test_the_module_installs_the_start_unit_and_switches_it_on(self):
+        mod = json.loads((MOD / "module.json").read_text(encoding="utf-8"))
+        self.assertIn("/etc/systemd/system/q2-update-resume.service", mod["files"])
+        self.assertIn(["systemctl", "enable", "--now", "q2-update-resume.service"], mod["actions"])
+        self.assertIn("q2-update-resume.service", install.UPDATE_SERVICES)  # stopped by the uninstall
+
+    def test_it_runs_once_at_every_start_and_counts_as_switched_on(self):
+        text, _ = self.command()
+        self.assertIn("Type=oneshot\n", text)
+        self.assertIn("RemainAfterExit=yes\n", text)  # else the installer sees it as off and enables it every time
+        self.assertIn("WantedBy=multi-user.target\n", text)
+
+    @unittest.skipUnless(shutil.which("sh"), "needs a Unix shell")
+    def test_it_asks_only_when_an_update_waits(self):
+        _, script = self.command()
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "q2-update" / "request").mkdir(parents=True)
+            script = script.replace("/var/lib/q2-update", "q2-update")  # relative: a temp path may hold spaces
+            run = lambda: subprocess.run(["sh", "-c", script], cwd=d, capture_output=True, timeout=60).returncode
+            self.assertEqual(run(), 0)
+            self.assertEqual(list((Path(d) / "q2-update" / "request").iterdir()), [])
+            (Path(d) / "q2-update" / "pending.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(run(), 0)
+            self.assertEqual([x.name for x in (Path(d) / "q2-update" / "request").iterdir()], ["resume"])
+
+
 class Pieces(unittest.TestCase):
     def test_clean_removes_everything_that_could_break_a_gcode_line(self):
         self.assertEqual(q2u.clean('a"b\nc;d#e'), "abcde")

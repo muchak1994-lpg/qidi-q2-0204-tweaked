@@ -550,10 +550,19 @@ def check_printer(p, require_idle=True):
 IDLE_WAIT, IDLE_STEP = 150, 3  # seconds: QIDI's Klipper needed about 90 s to be ready again after a restart
 
 
+def klipper_state(p):
+    """What Klipper says it is: "ready", "startup", "shutdown" or "error"; None when nobody answers."""
+    try:
+        return p.http_json("/printer/info")["result"]["state"]
+    except (InstallError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def check_idle(p):
     """Raise when the printer is printing, paused or heating. A print can be started while the installer runs, so this is
     asked at the start, again before the first file is written and again before anything is restarted. A Klipper that
-    does not answer (it may be restarting after the step before) is waited for."""
+    does not answer (it may be restarting after the step before) is waited for. A Klipper in error (a configuration it
+    cannot load) has no status to give and can neither print nor heat: then nothing is in the way."""
     for attempt in range(IDLE_WAIT // IDLE_STEP + 1):
         try:
             status = p.http_json("/printer/objects/query?print_stats&extruder&heater_bed")["result"]["status"]
@@ -561,6 +570,9 @@ def check_idle(p):
             heating = status["extruder"].get("target", 0) or status["heater_bed"].get("target", 0)
             break
         except (InstallError, ValueError, KeyError, TypeError, AttributeError):
+            if klipper_state(p) == "error":
+                print("Klipper reports an error, so it cannot print or heat: going on.", flush=True)
+                return
             if attempt == IDLE_WAIT // IDLE_STEP:
                 raise InstallError("could not read what the printer is doing (is Klipper ready? see the screen or Fluidd)")
         if attempt == 0:
@@ -1383,8 +1395,32 @@ def merged_record(found):
 
 # ------------------------------------------------------------------ after an update from Fluidd (module self-update)
 UPDATE_VERSION = "/usr/local/lib/q2-update/VERSION"  # the update writes this file last
-UPDATE_SERVICES = ["q2-update.path", "q2-update.service"]
+UPDATE_SERVICES = ["q2-update.path", "q2-update.service", "q2-update-resume.service"]
 UPDATE_FOLDERS = ("/var/lib/q2-update", "/usr/local/lib/q2-update")  # its notes and requests; the folder of its files
+UPDATE_PENDING = UPDATE_FOLDERS[0] + "/pending.json"  # the note of an update that is not finished
+UPDATE_BUSY = ("activating", "active", "reloading", "deactivating")
+
+
+def check_updater_idle(p):
+    """After a power cut the printer may finish an update on its own for several minutes: two writers at once would leave
+    a mix of old and new files."""
+    if not hasattr(p, "prefetch_units"):
+        return  # a pretend printer without services
+    p.prefetch_units(["q2-update.service"])  # a fresh answer: a question may have been open for a long time
+    if p._unit_state("q2-update.service")[2] in UPDATE_BUSY:
+        raise PrinterBusy("the printer is working on an update from Fluidd right now (after a power cut this can take "
+                          "about 10 minutes): wait and run this again")
+
+
+def close_unfinished_update(p):
+    """The installer is about to set the files itself. A note left by an update from Fluidd that never finished would
+    later make the printer put old files back over them: it acts by itself after a start."""
+    if p.sha(UPDATE_PENDING) is None:
+        return
+    check_idle(p)  # nothing changes while a print runs
+    p.remove(UPDATE_PENDING)
+    p.action(["rm", "-rf", UPDATE_FOLDERS[0] + "/run"], check=False)
+    print("An update from Fluidd that never finished is closed: this installation replaces it.")
 
 
 def version_numbers(text):
@@ -1648,6 +1684,7 @@ def install_round(p, selected, host):
     changes, resumed, actions = show_plan(p, selected, host)
     if not (changes or actions or resumed):
         return False
+    close_unfinished_update(p)
     do_install(p, selected, changes, host, actions=actions, resumed=resumed)
     return True
 
@@ -1765,6 +1802,8 @@ def main(argv=None):
         p = SSHPrinter.open(args.host, args.user, args.port)
         if isinstance(p, SSHPrinter):
             p.use_hash_cache(HashCache(hash_cache_file(_printer_id(p), args.host)), rehash=args.rehash)
+        if args.command == "install":
+            check_updater_idle(p)  # an uninstall stops the updater itself; plan changes nothing
         check_printer(p, require_idle=args.command != "plan")
         check_not_newer(p)  # before anything: an older copy of the project must not touch a printer updated since
         if args.command == "uninstall":
@@ -1795,6 +1834,9 @@ def main(argv=None):
             if input("Install now? Type yes: ").strip().lower() != "yes":
                 print("Nothing changed.")
                 return 0
+            check_updater_idle(p)  # it may have started while the question was open
+            if changes or actions or resumed:
+                close_unfinished_update(p)
             remove_retired(p, retired)
             if changes or actions or resumed:
                 do_install(p, selected, changes, args.host, actions=actions, resumed=resumed)

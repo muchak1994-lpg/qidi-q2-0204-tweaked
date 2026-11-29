@@ -27,9 +27,18 @@ Drukarka mówi "jest nowa wersja", jeden przycisk we Fluidd i aktualizacja robi 
    z komputera). Klipper ma 240 s na gotowość po restarcie; zepsuty (error, shutdown, startup) po cofnięciu jest
    restartowany, ale gdy Moonraker milczy, obowiązuje zwykła kontrola zajętości.
 7. Aktualizacja przerwana (np. zanik prądu) przy następnym przebiegu jest cofana; jeżeli wszystkie pliki zdążyły się
-   zapisać, dokańczany jest tylko restart.
+   zapisać, dokańczany jest tylko restart. Po starcie drukarki `q2-update-resume` zostawia prośbę, gdy czeka
+   niedokończona aktualizacja: przy Klipperze w stanie error albo shutdown (nic nie może drukować, makra nie działają)
+   aktualizator sam ją dokańcza albo cofa; przy gotowym Klipperze tylko pisze w konsoli, żeby uruchomić
+   `TWEAKED_UPDATE CONFIRM=YES` (restart mógłby przerwać druk wznawiany po zaniku prądu). Aktualizacja, z której
+   wszystkimi plikami Klipper już raz wystartował, nigdy sama się nie cofa (późniejszy błąd to nie jej wina).
+   Dopisane 29.11.2026: bez tego zanik prądu w czasie czekania na zepsutego Klippera zostawiał drukarkę, której nie
+   naprawiał ani aktualizator, ani instalator.
 8. Po udanej aktualizacji na drukarce nie zostają kopie, ZIP-y ani pliki tymczasowe.
 9. Plik VERSION zapisuje się na końcu, więc do tego czasu drukarka uznaje, że ma starą wersję.
+10. Instalator z komputera i odinstalowanie działają, gdy Klipper zgłasza error (nie drukuje wtedy i nie grzeje).
+    Instalacja odmawia, gdy drukarka właśnie sama kończy aktualizację, a przed pierwszym zapisem zamyka niedokończoną
+    aktualizację z Fluidd (ustawia pliki sama; inaczej stara notatka kazałaby drukarce później przywrócić stare pliki).
 
 ## Części
 | Część | Gdzie | Co robi |
@@ -57,7 +66,8 @@ Wymaga najnowszej kopii projektu (starsza mówi o tym i niczego nie zmienia).
 
 ## Czego nie ma (świadomie)
 Pobierania tylko różnic (cały zip za każdym razem), aktualizacji programu ekranu i modułów "tylko z komputera",
-cofania wersji z Fluidd, sprawdzenia stanu usług innych niż Klipper po restarcie.
+cofania wersji z Fluidd, sprawdzenia stanu usług innych niż Klipper po restarcie. Wydanie, które zepsułoby samego
+Moonrakera, nadal wymaga ręcznej naprawy przez SSH: nikt wtedy nie odczyta, co robi drukarka.
 
 ## Przed pierwszym prawdziwym użyciem
 Utworzenie klucza wydań, próba na drukarce w dzień za zgodą (w tym cofnięcie po wymuszonym błędzie),

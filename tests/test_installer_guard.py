@@ -147,6 +147,8 @@ class BusyPrinterTest(Base):
         real, left = self.p.http_json, [answers]
 
         def http_json(url):
+            if url == "/printer/info" and left[0] > 0:
+                return {"result": {"state": "startup"}}  # what a Klipper that is starting says about itself
             if left[0] > 0:
                 left[0] -= 1
                 if left[0] % 2:
@@ -440,6 +442,155 @@ class RetiredHistoryTest(unittest.TestCase):
         for m in install.RETIRED:
             for path in m["files"]:
                 self.assertTrue(history.get(path), "%s: no known version of %s" % (m["id"], path))
+
+
+# ------------------------------------------------------------------ a Klipper in error must not block the repair
+class BrokenKlipperTest(Base):
+    """A configuration Klipper cannot load (after a power cut during an update, or a typo made by hand): it reports
+    "error" and the status of the printer comes back empty. Nothing can print or heat then. The installer used to
+    refuse, so neither it nor the update from Fluidd could repair the printer (found 29.11.2026)."""
+
+    def klipper_says(self, state):
+        def http_json(url):
+            if url == "/printer/info":
+                return {"result": {"state": state}}
+            return {"result": {"status": {"print_stats": {}, "extruder": {}, "heater_bed": {}}}}  # QIDI's answer then
+
+        self.p.http_json = http_json
+        self.waited = []
+        saved = install.time.sleep
+        install.time.sleep = self.waited.append
+        self.addCleanup(setattr, install.time, "sleep", saved)
+
+    def test_a_klipper_in_error_counts_as_idle(self):
+        self.klipper_says("error")
+        self.quiet(install.check_idle, self.p)
+        self.assertEqual(self.waited, [])
+        self.assertIn("cannot print", self.out.getvalue())
+
+    def test_the_installer_repairs_a_printer_whose_klipper_is_in_error(self):
+        self.klipper_says("error")
+        self.install_all()
+        self.assertNotEqual(self.p.read(FAN), STOCK[FAN])
+        self.assertEqual(self.p.restarts, ["klipper"])
+
+    def test_uninstall_works_with_a_klipper_in_error(self):
+        backup = self.install_all()
+        self.klipper_says("error")
+        self.p.restarts = []
+        self.quiet(install.do_uninstall, self.p, backup)
+        self.assertEqual(self.p.read(FAN), STOCK[FAN])
+        self.assertIn("klipper", self.p.restarts)
+
+    def test_a_klipper_that_is_starting_or_shut_down_with_no_status_is_still_not_touched(self):
+        for state in ("startup", "shutdown"):
+            self.klipper_says(state)
+            with self.assertRaisesRegex(install.InstallError, "could not read"):
+                self.quiet(install.check_idle, self.p)
+
+
+# ------------------------------------------------------------------ an update from Fluidd that is running or cut off
+PENDING = "/var/lib/q2-update/pending.json"
+
+
+class PrinterWithUpdater(Printer):
+    service = "inactive"
+
+    def prefetch_units(self, units):
+        pass
+
+    def _unit_state(self, unit):
+        if unit == "q2-update.service":
+            return ("present", "static", self.service)
+        return ("missing", "", "")
+
+
+class UpdateOnThePrinterTest(Base):
+    """After a power cut the printer finishes an update on its own: the installer must not write at the same time, and
+    once it has set the files itself the old note must go (else the printer would later put old files back)."""
+
+    CHANGES = [("/home/qidi/q2-new/file", b"x\n", "new", ["base"])]
+
+    def setUp(self):
+        super().setUp()
+        self.p = PrinterWithUpdater(STOCK)
+        self.p.close = lambda: None
+        install.build.load_modules = lambda: [{"id": "base", "order": 1, "files": {}}]
+        install.load_history = lambda: {}
+        self.asked, self.installed = [], []
+        saved = (install.SSHPrinter.open, install.show_plan, install.do_install)
+        install.SSHPrinter.open = classmethod(lambda cls, *a: self.p)
+        install.show_plan = lambda p, selected, host: (list(self.changes), set(), [])
+        install.do_install = lambda *a, **kw: self.installed.append(self.p.read(PENDING))
+        self.addCleanup(lambda: setattr(install, "do_install", saved[2]))
+        self.addCleanup(lambda: setattr(install, "show_plan", saved[1]))
+        self.addCleanup(lambda: setattr(install.SSHPrinter, "open", saved[0]))
+        self.changes = self.CHANGES
+
+    def run_main(self, command="install", answer=lambda: "yes"):
+        install.input = lambda question: self.asked.append(question) or answer()
+        try:
+            return self.quiet(install.main, [command, "--host", "h", "--toolhead", "no", "--tailscale", "no",
+                                             "--orca", "no"])
+        finally:
+            del install.input
+
+    def leave_a_note(self):
+        self.p.files[PENDING] = [b'{"stage": "installing"}', "root", "root", "644"]
+
+    def test_the_installer_does_not_start_while_the_printer_updates_itself(self):
+        self.p.service = "activating"
+        self.assertEqual(self.run_main(), 1)
+        self.assertEqual((self.asked, self.installed, self.p.actions), ([], [], []))
+        self.assertIn("update from Fluidd", self.out.getvalue())
+
+    def test_an_update_that_started_while_the_question_was_open_also_stops_it(self):
+        def then_update():
+            self.p.service = "activating"
+            return "yes"
+
+        self.leave_a_note()
+        self.assertEqual(self.run_main(answer=then_update), 1)
+        self.assertEqual(self.installed, [])
+        self.assertIn(PENDING, self.p.files)
+
+    def test_plan_is_answered_while_the_printer_updates_itself(self):
+        self.p.service = "activating"
+        self.assertEqual(self.run_main("plan"), 0)
+
+    def test_an_install_closes_a_note_that_never_finished_before_it_writes(self):
+        self.leave_a_note()
+        self.assertEqual(self.run_main(), 0)
+        self.assertEqual(self.installed, [None])  # gone before the first file was written
+        self.assertNotIn(PENDING, self.p.files)
+        self.assertIn(["rm", "-rf", "/var/lib/q2-update/run"], self.p.actions)
+        self.assertIn("never finished", self.out.getvalue())
+
+    def test_answering_no_keeps_the_note(self):
+        self.leave_a_note()
+        self.assertEqual(self.run_main(answer=lambda: "no"), 0)
+        self.assertIn(PENDING, self.p.files)
+
+    def test_a_print_started_before_yes_keeps_the_note(self):
+        def then_print():
+            self.p.state = "printing"
+            return "yes"
+
+        self.leave_a_note()
+        self.assertEqual(self.run_main(answer=then_print), 1)
+        self.assertIn(PENDING, self.p.files)
+        self.assertEqual(self.installed, [])
+
+    def test_with_nothing_to_change_the_note_stays_for_the_printer_to_finish(self):
+        self.changes = []
+        self.leave_a_note()
+        self.assertEqual(self.run_main(), 0)
+        self.assertIn(PENDING, self.p.files)
+
+    def test_an_optional_module_installed_afterwards_also_closes_the_note(self):
+        self.leave_a_note()
+        self.assertTrue(self.quiet(install.install_round, self.p, [], "h"))
+        self.assertEqual(self.installed, [None])
 
 
 if __name__ == "__main__":

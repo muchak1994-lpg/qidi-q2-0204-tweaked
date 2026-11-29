@@ -137,7 +137,8 @@ class AfterAnUpdateTest(Base):
         self.assertIn(["systemctl", "disable", "--now", "q2-update.path"], self.p.actions)
         self.assertIn(["systemctl", "disable", "--now", "q2-update.service"], self.p.actions)
         # the folders the updater fills while it runs, after it is stopped
-        stop = self.p.actions.index(["systemctl", "stop", "q2-update.path", "q2-update.service"])
+        stop = self.p.actions.index(["systemctl", "stop", "q2-update.path", "q2-update.service",
+                                     "q2-update-resume.service"])
         state = self.p.actions.index(["rm", "-rf", "/var/lib/q2-update"])
         self.assertLess(stop, state)
         self.assertIn(["rmdir", LIB], self.p.actions)
