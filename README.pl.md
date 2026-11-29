@@ -10,7 +10,7 @@ Społecznościowe poprawki i drobne ulepszenia dla drukarki 3D **QIDI Q2** z fir
 
 ## Co naprawia
 
-80 modułów (78 instalowanych domyślnie; `phone-notifications` i `start-keep-xy` są opcjonalne, przez `--with`): program ekranu (kolejka druku z 03.02, bez okienka aktualizacji, dark mode światła,
+81 modułów (78 instalowanych domyślnie; `phone-notifications`, `self-update` i `start-keep-xy` są opcjonalne, przez `--with`): program ekranu (kolejka druku z 03.02, bez okienka aktualizacji, dark mode światła,
 poprawki suszenia filamentu), poprawki Klippera (powtórzenia pomiaru siatki, bazowanie, fuzzy skin, wentylator
 hotendu, grzałki i próg wentylatorów Boxa QIDI, błędy MCU, bezpieczny zapis ustawień i inne, kilka z oficjalnego
 Klippera), makra (strażnik bazowania Z, temperatura ładowania po cieplejszym filamencie, suszenie z Fluidda),
@@ -90,6 +90,17 @@ dostałyby błąd 401. Link do logowania jest pokazywany tylko w oknie, nigdy w 
 instalator jeszcze raz albo przez SSH: `sudo tailscale up --accept-dns=false --hostname=qidi-q2`).
 `--tailscale yes|no` odpowiada na pytanie z góry. Odinstalowanie usuwa Tailscale, jeśli dodał go instalator.
 
+### Aktualizacja z Fluidd (opcjonalna)
+
+Instalator pyta, czy ją dodać (albo `--with self-update`). Gdy pojawi się nowsze wydanie, okienko we Fluidd daje
+przycisk **Install** (ręcznie: `TWEAKED_UPDATE_CHECK`, potem `TWEAKED_UPDATE CONFIRM=YES`). Drukarka sama pobiera
+wydanie, sprawdza podpis projektu, zanim cokolwiek zmieni, aktualizuje tylko moduły, które już ma, nie rusza niczego
+podczas druku ani grzania, a przy błędzie przywraca stare pliki. Nowe moduły, program ekranu, strefa czasowa, pliki
+generowane i moduły z plikami zmienionymi ręcznie nadal wymagają instalatora na komputerze. Aktualizację (tylko do
+wydania podpisanego kluczem projektu) może uruchomić każdy, kto otworzy Twojego Fluidda. **Jeszcze niesprawdzone na
+drukarce**, żadne wydanie nie jest jeszcze podpisane: dopóki klucz projektu nie powstanie, drukarka odrzuca każde
+wydanie.
+
 ## Powrót
 
 ```
@@ -100,6 +111,8 @@ Wszystko wraca z kopii na komputerze (ze wszystkich uruchomień instalatora dla 
 folder `backups` i aktualizuj z tego samego folderu projektu); kalibracja zapisana w międzyczasie zostaje.
 Zgubiłeś folder `backups` albo zmieniłeś komputer? `py tools/install.py uninstall --from-stock --host IP_DRUKARKI`
 przywraca zamiast tego oryginały QIDI z oficjalnej paczki.
+**Po aktualizacji z Fluidd** odinstaluj najnowszą wersją projektu: zna nowsze pliki i usuwa też te, które dodała
+aktualizacja (starsza kopia powie o tym i niczego nie zmieni).
 
 **Inne modyfikacje na drukarce?** Instalator przyjmuje tylko pliki będące oryginałami QIDI 01.01.02.04 albo
 naszą wersją. Jeśli masz inne poprawki, najpierw wgraj 01.01.02.04 z pendrive'a

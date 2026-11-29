@@ -1,0 +1,9 @@
+[Unit]
+Description=QIDI Q2 Tweaked - the owner asked for an update check or an update (a request file appeared)
+
+[Path]
+PathExistsGlob=/var/lib/q2-update/request/*
+Unit=q2-update.service
+
+[Install]
+WantedBy=multi-user.target

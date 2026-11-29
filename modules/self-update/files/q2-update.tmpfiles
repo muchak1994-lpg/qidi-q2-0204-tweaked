@@ -1,0 +1,3 @@
+# The Fluidd macros (run by Klipper as user qidi) may only drop an empty file here; the root service decides what it means.
+d /var/lib/q2-update 0755 root root -
+d /var/lib/q2-update/request 0755 qidi root -
