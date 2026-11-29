@@ -602,7 +602,7 @@ def keep_installed(p, selected, skip=()):
     candidates = [m for m in build.load_modules()
                   if not m.get("default", True) and m["id"] not in chosen and m["id"] not in skip]
     history = load_history()
-    own = {m["id"]: {path: spec["source"] for path, spec in m.get("files", {}).items() if "source" in spec}
+    own = {m["id"]: {path: spec for path, spec in m.get("files", {}).items() if "source" in spec}
            for m in candidates}
     paths = sorted({path for files in own.values() for path in files})
     shas = p.sha_many(paths) if hasattr(p, "sha_many") else {f: p.sha(f) for f in paths}
@@ -611,7 +611,7 @@ def keep_installed(p, selected, skip=()):
         mid = m["id"]
         if own[mid]:
             present = [path for path in sorted(own[mid]) if shas.get(path)]
-            if any(shas[path] in history.get(path, []) or shas[path] == sha((m["_dir"] / own[mid][path]).read_bytes())
+            if any(shas[path] in history.get(path, []) or shas[path] == sha(build.source_bytes(m, own[mid][path]))
                    for path in present):
                 found.append(mid)
             elif present:
@@ -1454,7 +1454,7 @@ def remove_added_by_update(p, mods, listed, history):
         current = p.sha(path)
         if current is None or current == index.get(path, {}).get("sha256"):
             continue
-        sources = {sha((m["_dir"] / m["files"][path]["source"]).read_bytes())
+        sources = {sha(build.source_bytes(m, m["files"][path]))
                    for m in owners if "source" in m["files"][path]}
         if current not in sources and not is_our_version(p, path, owners, history):
             print("  left alone (not ours):", path)

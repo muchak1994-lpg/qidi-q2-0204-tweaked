@@ -142,6 +142,18 @@ class AfterAnUpdateTest(Base):
         self.assertLess(stop, state)
         self.assertIn(["rmdir", LIB], self.p.actions)
 
+    def test_an_added_file_from_outside_the_module_goes_although_this_copy_has_it_with_crlf(self):
+        added = LIB + "/tool.py"
+        (self.tmp / "mods" / "tool.py").write_bytes(b"x = 1\r\n")  # an old Windows Git copy of tools/
+        self.new[3]["files"][added] = {"source": "../tool.py"}
+        self.install_old()
+        self.update_from_fluidd()
+        self.p.files[added][0] = b"x = 1\n"  # what the release put on the printer
+        self.use(self.new, "1.4.3")
+        install.load_history()[added] = []  # a version on no list: only this copy's own file tells that it is ours
+        self.uninstall()
+        self.assertNotIn(added, self.snapshot(), self.out.getvalue())
+
     def test_a_release_with_the_same_result_as_this_copy_lists_also_goes_back(self):
         self.install_old(("fan", "extra", "idle", "self-update"))  # every module: the results are on the list
         mods = {m["id"]: m for m in self.new}

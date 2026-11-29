@@ -223,6 +223,13 @@ class KeepInstalledTest(Base):
             self.p.files[CFG][0] = STOCK[CFG].replace(b"43200", value)
             self.assertEqual(self.keep(), ["base", "macro"])
 
+    def test_a_file_from_outside_the_module_is_recognised_by_a_copy_that_has_it_with_crlf(self):
+        (self.tmp / "tools").mkdir()
+        (self.tmp / "tools" / "t.py").write_bytes(b"version = 3\r\n")  # an old Windows Git copy; 3 is on no list
+        self.mods[1]["files"] = {self.OWN: {"source": "../tools/t.py"}}
+        self.p.files[self.OWN] = [b"version = 3\n", "qidi", "qidi", "644"]
+        self.assertEqual(self.keep(), ["base", "tool"])
+
     def test_skip_leaves_it_out(self):
         self.p.files[self.OWN] = [b"version = 2\n", "qidi", "qidi", "644"]
         self.assertEqual(self.keep(skip=["tool"]), ["base"])

@@ -739,9 +739,9 @@ class Pieces(unittest.TestCase):
         self.assertEqual(shipped_version, (ROOT / "VERSION").read_text(encoding="utf-8").strip(),
                          "bump modules/self-update/files/VERSION together with VERSION")
         for item in mod["files"].values():
-            source = MOD / item["source"]
-            self.assertTrue(source.is_file(), item["source"])
-            self.assertNotIn(b"\r", source.read_bytes(), "%s must have LF line ends (.gitattributes)" % item["source"])
+            self.assertTrue((MOD / item["source"]).is_file(), item["source"])
+            self.assertNotIn(b"\r", build.source_bytes(dict(mod, _dir=MOD), item),
+                             "%s must reach the printer with LF line ends" % item["source"])
         self.assertEqual(mod["default"], False)
         self.assertIn("question", mod)
 

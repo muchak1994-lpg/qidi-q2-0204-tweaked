@@ -264,5 +264,11 @@
  "/usr/local/lib/q2-update-notice/q2_update_notice.py": [
   "6c872d62926ec7ef1bcf4a4610059d2ea3a14557bfd4f66f17cbaabfcc7bd586",
   "b04b27693ec241ae3fababe8c3f3e1a9a85c678ef535e52fce0968ccadc247cf"
+ ],
+ "/usr/local/lib/q2-update/build.py": [
+  "b78d6cc6ae2b38b355db38de190807c14aa8440d2fe799478494eebb4ebee718"
+ ],
+ "/usr/local/lib/q2-update/install.py": [
+  "836ecfde042967d016db6befb63920a62e744d2406066f6ef4a683b6c8da39d3"
  ]
 }
