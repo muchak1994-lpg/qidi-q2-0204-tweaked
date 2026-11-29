@@ -99,11 +99,12 @@ podczas druku ani grzania, a przy błędzie przywraca stare pliki. Jeśli w trak
 nie potrafi potem wystartować, drukarka po włączeniu sama ją dokończy albo cofnie (daj jej około dziesięciu minut);
 jeśli Klipper wstanie normalnie, konsola poprosi o `TWEAKED_UPDATE CONFIRM=YES`. Nowe moduły, program ekranu, strefa
 czasowa, pliki generowane i moduły z plikami zmienionymi ręcznie nadal wymagają instalatora na komputerze. Aktualizację (tylko do
-wydania podpisanego kluczem projektu) może uruchomić każdy, kto otworzy Twojego Fluidda. Raz sprawdzone na drukarce
-autora (29.11.2026, z tymczasowym kluczem): udana aktualizacja, odrzucenie złego podpisu oraz cofnięcie po zepsutej
-aktualizacji i po zaniku prądu zadziałały; przycisk **Install** nie zadziałał (poprawiony później, **bez ponownej
-próby**). Żadne wydanie nie jest jeszcze podpisane: dopóki klucz projektu nie powstanie, drukarka odrzuca każde
-wydanie.
+wydania podpisanego kluczem projektu) może uruchomić każdy, kto otworzy Twojego Fluidda. Sprawdzone na drukarce
+autora 29.11.2026 z tymczasowym kluczem i wydaniami próbnymi: udana aktualizacja, odrzucenie złego podpisu oraz
+cofnięcie po zepsutej aktualizacji i po zaniku prądu zadziałały. Przycisk **Install** za pierwszym razem nie
+zadziałał; po poprawce, w ponownej próbie tego samego wieczoru, zadziałał. Pobrania prawdziwego wydania z GitHuba
+nie sprawdzono na drukarce. Żadne wydanie nie jest jeszcze podpisane: dopóki klucz projektu nie powstanie, drukarka
+odrzuca każde wydanie.
 
 ## Powrót
 

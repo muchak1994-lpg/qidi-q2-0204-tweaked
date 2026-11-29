@@ -1,7 +1,8 @@
 # Aktualizacja Tweaked z Fluidd (02.04) - projekt
 
 Status: zatwierdzone do zbudowania 28.11.2026 (praca tylko na komputerze, osobna gałąź).
-Zbudowane i przetestowane na komputerze; **nic nie jest sprawdzone na drukarce**, klucz wydań jeszcze nie istnieje.
+Zbudowane i przetestowane na komputerze, a 29.11.2026 sprawdzone na drukarce autora z kluczem jednorazowym
+(niżej: „Przed pierwszym prawdziwym użyciem”). Klucz wydań jeszcze nie istnieje.
 Kod startowy pochodzi z innej linii tego samego autora i został tu poprawiony.
 
 ## Po co
@@ -73,4 +74,7 @@ Moonrakera, nadal wymaga ręcznej naprawy przez SSH: nikt wtedy nie odczyta, co 
 Próba na drukarce 29.11.2026 (klucz jednorazowy, wydania próbne z plików na drukarce): instalacja, odrzucenie złego
 podpisu, udana aktualizacja, cofnięcie po zepsutej i po prawdziwym zaniku prądu działały; przycisk Install nie (`;` w
 komunikacie makra, Klipper QIDI ucina tam linię także w cudzysłowie; poprawione, pilnuje test
-`tests/test_gcode_lines.py`). Zostało: powtórzyć na drukarce sam przycisk, utworzyć klucz wydań, pierwsze wydanie.
+`tests/test_gcode_lines.py`). Druga próba tego samego wieczoru, tylko z przyciskiem: okienko we Fluidd, kliknięcie
+Install, wydanie próbne zainstalowane (3 pliki, jeden restart Klippera, około 40 s), potem przywrócenie bez różnic.
+Zostało: utworzyć klucz wydań i pierwsze wydanie; dopiero wtedy drukarka pobierze prawdziwą paczkę z GitHuba (tego
+jeszcze nie sprawdzono).

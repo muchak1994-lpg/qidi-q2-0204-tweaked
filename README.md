@@ -111,9 +111,10 @@ starts (allow about ten minutes); if Klipper starts normally, the console asks y
 `TWEAKED_UPDATE CONFIRM=YES`. New modules, the screen
 program, the time zone, generated files and any module whose files you changed yourself still need the installer on
 the PC. Anyone who can open your Fluidd can start an update (only to a release signed with the project's key).
-Tried once on the author's printer (29.11.2026, with a temporary key): a good update, a refused bad signature and going
-back after a broken update and after a power cut worked; the **Install** button did not (fixed since, **not tried
-again**). No release is signed yet: until the project's key is made, the printer refuses every release.
+Tried on the author's printer on 29.11.2026 with a temporary key and trial releases: a good update, a refused bad
+signature and going back after a broken update and after a power cut worked. The **Install** button did not at first;
+it was fixed and worked when tried again the same evening. A download of a real release from GitHub has not been tried
+on a printer. No release is signed yet: until the project's key is made, the printer refuses every release.
 
 ## Go back
 
