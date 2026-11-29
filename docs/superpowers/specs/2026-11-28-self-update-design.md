@@ -70,5 +70,7 @@ cofania wersji z Fluidd, sprawdzenia stanu usług innych niż Klipper po restarc
 Moonrakera, nadal wymaga ręcznej naprawy przez SSH: nikt wtedy nie odczyta, co robi drukarka.
 
 ## Przed pierwszym prawdziwym użyciem
-Utworzenie klucza wydań, próba na drukarce w dzień za zgodą (w tym cofnięcie po wymuszonym błędzie),
-sprawdzenie okienka we Fluidd.
+Próba na drukarce 29.11.2026 (klucz jednorazowy, wydania próbne z plików na drukarce): instalacja, odrzucenie złego
+podpisu, udana aktualizacja, cofnięcie po zepsutej i po prawdziwym zaniku prądu działały; przycisk Install nie (`;` w
+komunikacie makra, Klipper QIDI ucina tam linię także w cudzysłowie; poprawione, pilnuje test
+`tests/test_gcode_lines.py`). Zostało: powtórzyć na drukarce sam przycisk, utworzyć klucz wydań, pierwsze wydanie.

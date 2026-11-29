@@ -5,6 +5,8 @@ After=network-online.target moonraker.service
 
 [Service]
 Type=oneshot
+# the journal gets every line at once (a buffered one comes late, and is lost when the power goes)
+Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/python3 -B /usr/local/lib/q2-update/q2_update.py serve
 TimeoutStartSec=1800
 Nice=10

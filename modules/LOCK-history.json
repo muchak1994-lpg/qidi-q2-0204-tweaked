@@ -10,6 +10,9 @@
   "4e403d9285234625d9a9dce657ea91186ef2b3afe43d30be335aaf66361e6ada",
   "1570972eda274798cd0b0643eb77d268afcb4b68fa04ba2bfd18bf501444718b"
  ],
+ "/etc/systemd/system/q2-update.service": [
+  "660bb0c5b6c505f7924c290b5d24036ac477550a7148a8a78262cf0647ab54b5"
+ ],
  "/etc/systemd/system/qidi-tuning.service.d/q2-calm.conf": [
   "be46f3f0bb8e28943e7631e4d554d49cfe2005b4b9d0aa48af8415b9a9ef9619"
  ],
@@ -201,6 +204,9 @@
  "/home/qidi/printer_data/config/klipper-macros-qd/q2_timelapse_note.cfg": [
   "802f393d9181bb549614eb6682b6fb4bf9726b8370fb40f5e1d5085881eea7d4"
  ],
+ "/home/qidi/printer_data/config/klipper-macros-qd/q2_update.cfg": [
+  "d3fa0def209a47c1fd67318e2aa685b023f8f98d7b34a7af83a00478b8ffd7c1"
+ ],
  "/home/qidi/q2-notify/q2_notify_eta.py": [
   "8ce226f04d6377c6309b96e0c9d47d17c77427f4f3a71d204210799c85fa8c3d",
   "d360715cb150e854bb32b646b9b9c8bd54b5a5204ab4be2e2c9320f17697e7cb",
@@ -270,9 +276,14 @@
  ],
  "/usr/local/lib/q2-update/install.py": [
   "836ecfde042967d016db6befb63920a62e744d2406066f6ef4a683b6c8da39d3",
-  "b63b787ed6e72dfe1428bbca1b22bc2cfeb625f2eebc040cf302cb372d5bdf0e"
+  "b63b787ed6e72dfe1428bbca1b22bc2cfeb625f2eebc040cf302cb372d5bdf0e",
+  "6d2862d11d1f46d2d382fdb2036ab11a4e4d72176a67923cec952dafab17cde1"
+ ],
+ "/usr/local/lib/q2-update/local_printer.py": [
+  "9024793292972e38bfccba3cfcc11c52ab397f6f80775abe42dd75c55cac3859"
  ],
  "/usr/local/lib/q2-update/q2_update.py": [
-  "5029be1a82274bfe03e7a54ac98c094e9ad3bbe089f5c2789bcf9dadc7fbbbbb"
+  "5029be1a82274bfe03e7a54ac98c094e9ad3bbe089f5c2789bcf9dadc7fbbbbb",
+  "499ce9a6297873aa96bf81547ff3f906add8ff545e63fc649ee61b2316d12712"
  ]
 }

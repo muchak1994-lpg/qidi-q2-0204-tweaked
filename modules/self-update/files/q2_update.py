@@ -947,6 +947,9 @@ def serve(state=STATE, lib=LIB, make=None, say=say):
             if found is None:
                 say("Tweaked is up to date.")
             else:
+                latest, current = found
+                say("Tweaked update: version %s is ready (installed: %s). A window in Fluidd asks to install it."
+                    % (latest, version_text(current)))
                 offer(*found)
     except UpdateError as exc:
         say("Tweaked update stopped: %s" % exc)

@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """self-update: the whole update against a folder that stands for the printer and a fake GitHub.
 Run:  python tests/test_self_update.py"""
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -12,6 +15,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -251,6 +255,16 @@ class HappyPath(Case):
     def test_the_version_file_is_written_last(self):
         self.run_update()
         self.assertEqual(self.w.written[-1], VER)
+
+    def test_what_goes_to_the_journal_is_whole_lines_and_names_the_printer(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.run_update()
+        text = out.getvalue()
+        self.assertIn("Backup on the printer (", text)
+        self.assertNotIn("on the PC", text)
+        self.assertNotIn("\r", text)  # a counting line showed in the journal as "blob data"
+        self.assertRegex(text, re.compile(r"^Installing (\d+)/\1$", re.M))
 
     def test_only_the_files_that_change_are_read_from_the_zip(self):
         read = []
@@ -761,6 +775,14 @@ class AfterAStart(Case):
         self.assertFalse(self.w.broken)
         self.assertTrue(any("undone" in s for s in self.w.said), self.w.said)
 
+    def test_the_undo_writes_no_empty_lines_and_names_klippers_error_once(self):
+        self.cut_while_klipper_does_not_come_back()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.start_of_the_printer()
+        self.assertNotIn("0 file(s)", out.getvalue())  # the restart after an undo writes no files
+        self.assertEqual(out.getvalue().count("Klipper reports an error"), 1, out.getvalue())
+
     def test_a_cut_while_writing_that_breaks_klipper_is_undone_at_the_start(self):
         self.cut_while_writing(5)  # every file but the last (VERSION)
         old = dict(self.w.old)
@@ -925,6 +947,29 @@ class Pieces(unittest.TestCase):
                       "[gcode_macro TWEAKED_UPDATE_CHECK]"):
             self.assertIn(macro, cfg)
         self.assertIn("action:prompt_end", cfg)
+
+    def test_a_check_that_finds_a_release_writes_a_line_before_it_opens_the_window(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "request").mkdir()
+            (Path(d) / "request" / "check").write_bytes(b"")
+            order = []
+
+            class Fake:
+                pending_file = Path(d) / "pending.json"
+
+                def check(self):
+                    return "9.9.9", (1, 4, 2)
+
+            with mock.patch.object(q2u, "offer", lambda *found: order.append(found)):
+                self.assertEqual(q2u.serve(state=d, make=Fake, say=order.append), 0)
+            self.assertEqual(len(order), 2, order)
+            self.assertIn("9.9.9", order[0])
+            self.assertIn("1.4.2", order[0])
+            self.assertEqual(order[1], ("9.9.9", (1, 4, 2)))
+
+    def test_the_service_writes_every_line_to_the_journal_at_once(self):
+        unit = (MOD / "files" / "q2-update.service").read_text(encoding="utf-8")
+        self.assertIn("\nEnvironment=PYTHONUNBUFFERED=1\n", unit.split("[Service]", 1)[1])
 
     def test_a_request_runs_apply_before_check_and_removes_the_request_files(self):
         with tempfile.TemporaryDirectory() as d:

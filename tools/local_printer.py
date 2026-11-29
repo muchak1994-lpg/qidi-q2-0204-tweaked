@@ -33,6 +33,8 @@ except ImportError:  # pragma: no cover
 
 
 class LocalPrinter(install.SSHPrinter):
+    backup_place = "on the printer"
+
     def __init__(self, root="/", runner=None, moonraker="http://127.0.0.1:7125"):
         # no SSH connection: the parent's __init__ is deliberately not called
         self.root = str(root)

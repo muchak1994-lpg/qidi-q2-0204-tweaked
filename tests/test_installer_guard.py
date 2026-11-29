@@ -482,11 +482,49 @@ class BrokenKlipperTest(Base):
         self.assertEqual(self.p.read(FAN), STOCK[FAN])
         self.assertIn("klipper", self.p.restarts)
 
+    def test_the_error_is_named_once_in_a_run(self):
+        self.klipper_says("error")
+        self.install_all()  # asks at the start, before the first write and before every restart
+        self.assertEqual(self.out.getvalue().count("Klipper reports an error"), 1, self.out.getvalue())
+
     def test_a_klipper_that_is_starting_or_shut_down_with_no_status_is_still_not_touched(self):
         for state in ("startup", "shutdown"):
             self.klipper_says(state)
             with self.assertRaisesRegex(install.InstallError, "could not read"):
                 self.quiet(install.check_idle, self.p)
+
+
+# ------------------------------------------------------------------ the counting line
+class Window(io.StringIO):
+    def isatty(self):
+        return True
+
+
+class ProgressLineTest(unittest.TestCase):
+    """The line that counts up is for a person watching a window; in the printer's journal it showed as "blob data"."""
+
+    @staticmethod
+    def count(stream):
+        with contextlib.redirect_stdout(stream):
+            for n in range(4):
+                install.progress("Installing", n, 3)
+
+    def test_in_a_window_it_counts_up_on_one_line(self):
+        window = Window()
+        self.count(window)
+        self.assertEqual(window.getvalue().count("\r"), 4, repr(window.getvalue()))
+        self.assertTrue(window.getvalue().endswith("]\n"), repr(window.getvalue()))
+
+    def test_the_log_of_the_pc_installer_keeps_the_window_counting(self):
+        window, log = Window(), io.StringIO()
+        self.count(install._Tee(window, log))
+        self.assertEqual(window.getvalue().count("\r"), 4, repr(window.getvalue()))
+        self.assertEqual(log.getvalue().count("\r"), 1, repr(log.getvalue()))  # only the finished count
+
+    def test_without_a_window_only_the_finished_count_is_written(self):
+        plain = io.StringIO()
+        self.count(plain)
+        self.assertEqual(plain.getvalue(), "Installing 3/3\n")
 
 
 # ------------------------------------------------------------------ an update from Fluidd that is running or cut off

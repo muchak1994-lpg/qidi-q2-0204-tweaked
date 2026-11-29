@@ -167,6 +167,7 @@ class SSHPrinter:
     hash_cache = None
     rehash = False
     _units = None
+    backup_place = "on the PC"  # where do_install keeps the originals, for its message
 
     def __init__(self, host, user, password, port=22, client=None):
         import printer
@@ -571,7 +572,9 @@ def check_idle(p):
             break
         except (InstallError, ValueError, KeyError, TypeError, AttributeError):
             if klipper_state(p) == "error":
-                print("Klipper reports an error, so it cannot print or heat: going on.", flush=True)
+                if not getattr(p, "klipper_error_named", False):  # asked several times in a run: said once
+                    print("Klipper reports an error, so it cannot print or heat: going on.", flush=True)
+                    p.klipper_error_named = True
                 return
             if attempt == IDLE_WAIT // IDLE_STEP:
                 raise InstallError("could not read what the printer is doing (is Klipper ready? see the screen or Fluidd)")
@@ -1081,8 +1084,13 @@ def remove_retired(p, found):
 
 # ------------------------------------------------------------------ install / uninstall
 def progress(what, n, total):
-    """One line that counts up, e.g. "Backup  12/203  [#####-----]"; a new line at the end."""
+    """One line that counts up, e.g. "Backup  12/203  [#####-----]"; a new line at the end. Without a window (the
+    printer's journal, a pipe) only the finished count is written."""
     if total <= 0:
+        return
+    if not sys.stdout.isatty():
+        if n >= total:
+            print("%s %d/%d" % (what, n, total), flush=True)
         return
     width = 30
     done = int(width * n / total)
@@ -1157,13 +1165,15 @@ def do_install(p, selected, changes, host, backups=BACKUPS, actions=None, resume
         indent=1), encoding="utf-8")
     save = lambda: (backup / "install.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
     save()
-    print("Backup on the PC (%d file(s)): %s" % (len(changes), backup))
+    if changes:  # a run that only restarts services has nothing to name
+        print("Backup %s (%d file(s)): %s" % (getattr(p, "backup_place", "on the PC"), len(changes), backup))
     touched = {mid for _, _, _, mods in changes for mid in mods} | set(resumed)
     restarts = {r for m in selected for r in m.get("restart", []) if m["id"] in touched}
     stopped_busy = False
     try:
         write_changes(p, changes, record, save)
-        print("Installed %d file(s)" % len(changes))
+        if changes:
+            print("Installed %d file(s)" % len(changes))
         # Look again now the files are on the printer: "enable this service" was judged "not there, nothing to do"
         # when the plan was made, before the service file existed.
         fresh = pending_actions(p, selected, changes, resumed)
@@ -1742,6 +1752,9 @@ class _Tee(io.TextIOBase):
     """Everything printed also goes to a log file, so a message survives a closed window."""
     def __init__(self, stream, log):
         self.stream, self.log = stream, log
+
+    def isatty(self):  # progress() counts up only in a window
+        return self.stream.isatty()
 
     def write(self, text):
         self.stream.write(text)
