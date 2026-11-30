@@ -3,8 +3,9 @@
 ## Unreleased
 - `ai-fixes`: **Stop during the foreign-object check now ends like every stock Stop**: the check is cancelled and QIDI's
   `CANCEL_PRINT` runs once (with homed axes the bed goes down to Z100 and the head parks; heaters and motors off). Before,
-  only the waiting file was cancelled. A Stop from the web interface or the phone while nothing is printing now only says
-  "Nothing to stop" (the stock macro would also end a running filament drying). Tested on a PC only.
+  only the waiting file was cancelled. One exception: while a **filament drying** runs and nothing prints, a Stop from the
+  screen, the web interface or the phone does nothing and says so, because the stock macro would switch the heaters off
+  (stop the drying on the drying screen; a typed `CANCEL_PRINT` still works as before). Tested on a PC only.
 - `phone-notifications`: at a pause for an **AI alarm** (foreign object or spaghetti) the buttons are named like those in the
   printer's window, `Continue Printing` and `Stop Printing`, and with the touch module installed they press the button on the
   screen, so the window closes too. Only while this pause is that alarm; otherwise, or when the touch does not work, the plain

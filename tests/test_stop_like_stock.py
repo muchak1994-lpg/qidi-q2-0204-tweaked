@@ -4,8 +4,8 @@
 """ai-fixes: a Stop ends like every stock Stop, whoever sends it (screen, ntfy, Fluidd).
 
 Decision of the owner (30.11.2026): Stop of the waiting foreign-object check = cancel the check, then QIDI's CANCEL_PRINT
-once. A web Stop with no print running does nothing ("Nothing to stop"): the stock macro would switch heaters off and so end
-a running filament drying.
+once. One exception: while a filament drying runs and nothing prints, a web Stop does nothing, because the stock macro would
+switch the heaters off. Every other Stop is QIDI's.
 The test runs the source of the module's own edits (ai_func_manager.py, pause_resume.py, gcode.py) with a pretend printer.
 """
 import json
@@ -42,7 +42,7 @@ class Gcode:
 class World:
     """Klipper in miniature: what the stock macro CANCEL_PRINT would do is written down, not simulated."""
 
-    def __init__(self, state="printing", waiting=False, homed="xyz"):
+    def __init__(self, state="printing", waiting=False, homed="xyz", drying=None, marker=0):
         self.log, self.state, self.homed = [], state, homed
         self.sd = types.SimpleNamespace(current_file=object() if waiting else None, active=False, canceled=0,
                                         work_timer=None, must_pause_work=False, do_resume=lambda: None)
@@ -52,7 +52,13 @@ class World:
         self.pause = types.SimpleNamespace(is_paused=False, sd_paused=False, pause_command_sent=False)
         self.stats = types.SimpleNamespace(get_status=lambda t: {"state": self.state})
         self.saved = types.SimpleNamespace(cmd_SAVE_VARIABLE=lambda c: None)
-        objects = {"virtual_sdcard": self.sd, "pause_resume": self.pause, "print_stats": self.stats, "save_variables": self.saved}
+        # the live printer reports "drying": {} when nothing has dried
+        self.drying = {} if drying is None else drying
+        mcc = types.SimpleNamespace(get_status=lambda t: {"drying": self.drying})
+        idle = types.SimpleNamespace(get_status=lambda t: {"active": marker})
+        objects = {"virtual_sdcard": self.sd, "pause_resume": self.pause, "print_stats": self.stats, "save_variables": self.saved,
+                   "multi_color_controller": mcc, "gcode_macro _Q2_DRY_IDLE": idle}
+        self.objects = objects
         self.printer = types.SimpleNamespace(lookup_object=lambda n, *a: objects.get(n, a[0]) if a else objects[n],
                                              get_reactor=lambda: types.SimpleNamespace(monotonic=lambda: 0.0))
         self.gcode = Gcode(self)
@@ -108,6 +114,7 @@ class World:
         if cmd == "CANCEL_PRINT":
             self.log.append("MACRO CANCEL_PRINT" + (" (bed down to Z100)" if "xyz" in self.homed else " (no move)"))
             self.state = "cancelled"
+            self.homed = ""                                          # M84 at the end of the macro
         else:
             self.log.append("handler " + cmd)
 
@@ -148,23 +155,77 @@ class StopOfTheWaitingCheck(unittest.TestCase):
         self.assertEqual(w.macros(), [])
 
 
-class StopWithNothingRunning(unittest.TestCase):
-    # owner, 30.11.2026: "Nothing to stop" is fine, filament drying must not break. The stock CANCEL_PRINT switches the bed,
-    # chamber and box heaters off, so a web Stop with no print running must not reach it, whatever the heaters are doing.
-    def test_a_second_stop_after_the_first_does_nothing(self):
-        w = World(waiting=True)
+DRYING = {"extra": {"dry_state": 1}}
+IDLE_STATES = ("standby", "cancelled", "complete", "error")
+KEPT = "Filament drying is running: nothing stopped. Stop the drying on the drying screen."
+
+
+class StopWhileDrying(unittest.TestCase):
+    # owner, 30.11.2026: Stop should look and work like QIDI's, but must not break a filament drying.
+    def test_a_stop_with_no_print_leaves_the_drying_alone_in_every_idle_state(self):
+        for state in IDLE_STATES:
+            with self.subTest(state):
+                w = World(state=state, drying=DRYING)
+                w.webhook_cancel()
+                self.assertEqual(w.macros(), [])
+                self.assertEqual(w.gcode.messages, [KEPT])
+
+    def test_a_box_unit_that_dries_counts_too(self):
+        w = World(state="standby", drying={"extra": {"dry_state": 0}, "box1": {"dry_state": 1}})
         w.webhook_cancel()
+        self.assertEqual(w.macros(), [])
+
+    def test_the_marker_of_the_drying_idle_timeout_counts_too(self):
+        w = World(state="standby", marker=1)
+        w.webhook_cancel()
+        self.assertEqual(w.macros(), [])
+
+    def test_a_stop_during_a_print_is_stock_whatever_the_drying_status_says(self):
+        w = World(state="printing", drying=DRYING)
+        w.sd.active = True
         w.webhook_cancel()
         self.assertEqual(len(w.macros()), 1)
-        self.assertIn("Nothing to stop: no print is running.", w.gcode.messages)
 
-    def test_a_stop_with_no_print_never_runs_the_stock_stop_so_drying_goes_on(self):
-        for state in ("standby", "cancelled", "complete"):
+    def test_a_stop_during_a_pause_is_stock_whatever_the_drying_status_says(self):
+        w = World(state="paused", drying=DRYING)
+        w.pr.sd_paused = True
+        w.webhook_cancel()
+        self.assertEqual(len(w.macros()), 1)
+
+    def test_the_macro_typed_during_a_drying_still_works_like_stock(self):
+        w = World(state="standby", drying=DRYING)
+        w.command("CANCEL_PRINT")                 # typed on purpose: the exception is only for the stop buttons
+        self.assertEqual(len(w.macros()), 1)
+
+
+class StopWithoutDryingIsStock(unittest.TestCase):
+    def test_a_stop_with_no_print_and_no_drying_runs_the_stock_stop(self):
+        for state in IDLE_STATES:
             with self.subTest(state):
                 w = World(state=state)
                 w.webhook_cancel()
-                self.assertEqual(w.macros(), [])
-                self.assertEqual(w.gcode.messages, ["Nothing to stop: no print is running."])
+                self.assertEqual(w.macros(), ["MACRO CANCEL_PRINT (bed down to Z100)"])
+                self.assertEqual(w.gcode.messages, [])
+
+    def test_a_second_stop_after_the_first_moves_nothing(self):
+        w = World(waiting=True)
+        w.webhook_cancel()
+        w.webhook_cancel()
+        self.assertEqual(w.macros(), ["MACRO CANCEL_PRINT (bed down to Z100)", "MACRO CANCEL_PRINT (no move)"])
+
+    def test_an_unknown_drying_status_is_treated_as_not_drying(self):
+        for drying in ({"extra": None}, {"extra": {"dry_state": "?"}}, "?", None):
+            with self.subTest(str(drying)):
+                w = World(state="standby")
+                w.drying = drying
+                w.webhook_cancel()
+                self.assertEqual(len(w.macros()), 1)
+
+    def test_missing_status_objects_leave_the_stock_stop(self):
+        w = World(state="standby")
+        del w.objects["multi_color_controller"], w.objects["gcode_macro _Q2_DRY_IDLE"]
+        w.webhook_cancel()
+        self.assertEqual(len(w.macros()), 1)
 
 
 class NormalPrintIsStock(unittest.TestCase):
@@ -178,11 +239,6 @@ class NormalPrintIsStock(unittest.TestCase):
     def test_a_stop_during_a_stock_pause_still_reaches_the_stock_path(self):
         w = World(state="paused")
         w.pr.sd_paused = True
-        w.webhook_cancel()
-        self.assertEqual(len(w.macros()), 1)
-
-    def test_a_stop_in_an_error_state_is_left_to_stock(self):
-        w = World(state="error")
         w.webhook_cancel()
         self.assertEqual(len(w.macros()), 1)
 
