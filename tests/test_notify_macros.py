@@ -125,6 +125,22 @@ class NotifyMacroTests(unittest.TestCase):
         self.assertEqual(f[5], "http://127.0.0.1/webcam/?action=snapshot")
         self.assertEqual(f[6:9], ["Resume=resume", "Cancel=cancel"])
 
+    def test_the_foreign_object_pause_has_the_buttons_of_the_screen_window(self):
+        # 30.11.2026: the names in ntfy must be the names of the buttons in the printer's window (the listener still gets resume/cancel).
+        self.printer["save_variables"]["variables"]["qdc_ai_error_code"] = "foreign=1 status=1 time=1763600000"
+        self.pause()
+        self.run_tick()
+        f = self.sent[0]
+        self.assertEqual(f[0], "Print paused: AI foreign object")
+        self.assertEqual(f[6:9], ["Continue Printing=resume", "Stop Printing=cancel"])
+
+    def test_the_spaghetti_pause_has_the_same_buttons(self):
+        self.printer["save_variables"]["variables"]["qdc_ai_error_code"] = "noodle=1 status=1 time=1763600000"
+        self.pause()
+        self.run_tick()
+        self.assertEqual(self.sent[0][0], "Print paused: AI spaghetti")
+        self.assertEqual(self.sent[0][6:9], ["Continue Printing=resume", "Stop Printing=cancel"])
+
     def test_light_is_switched_on_and_given_time_before_the_picture(self):
         self.pause()
         self.run_tick()

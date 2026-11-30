@@ -115,10 +115,16 @@
   "cc4a99f2fb714e22e9f2839c8d7d815a7bb24492d1098ebc89db7a45b91910d5",
   "5938a85371813fd6bcdfc672277e47ef466b55ab856cf3b31ee452e82b94158b",
   "f80630505487ba898a3b7348bdff01eee4a0d853b29d60b613ca5dea46d29884",
-  "2f7f3975702ae70c24a2a6682923aa640d09f0c2cfa5da14ea69f2a2d3a6e642"
+  "2f7f3975702ae70c24a2a6682923aa640d09f0c2cfa5da14ea69f2a2d3a6e642",
+  "5036da6681f382f82be53b568131ee57a1df8d92483544185e992afe072e8aff",
+  "e91e7762ffc57b13fab3041262dfc2ad716b38146046e5710222b1854c77e6f4"
  ],
  "/home/qidi/klipper/klippy/extras/heaters.py": [
   "55303a73fa734e7b890ff53d269d21bb4f3e06768f7053d992419cffa9ffa9a8"
+ ],
+ "/home/qidi/klipper/klippy/extras/pause_resume.py": [
+  "1e2fcb1a5b63c3c4e7ce783f5aa7a443ef1f0730fc0b919a8a1703c6e96954f7",
+  "1aefe9a3de2c00969b4e19cf87b61a94e970489d294a39e89ca46283df90222b"
  ],
  "/home/qidi/klipper/klippy/extras/probe.py": [
   "c62cc9f2dd9baba6d605a6be4b6b6d4aa0cbb48049410956a717f8266a1bb670"
@@ -135,6 +141,9 @@
  "/home/qidi/klipper/klippy/extras/virtual_sdcard.py": [
   "12b102e0031654f82efb6276b007aa486dd7fb351e0856ba79e36a83b9f2f959",
   "636295b63fbf5718622d3a6102a38a4c62188e3d3dde16ca6d260af786100991"
+ ],
+ "/home/qidi/klipper/klippy/gcode.py": [
+  "0cda4d5d0a1a60a1aeb7beea56add5115b9247a7d7e1cceefe125a7d391d2e0c"
  ],
  "/home/qidi/klipper/klippy/mcu.py": [
   "13d9c23da7df7d61cf23c145a987cfaaf07bbd8b98f14febad399158a4809600",
@@ -197,7 +206,8 @@
   "060eaf80e62e7bf9bc05b5c2ad9f3e2e7b3efc79b3007f1601c5ae0c1978de7a",
   "fd9d29d5571e1ffaa83203ed5c779e997a2f66904e337f8aa86d653c45030e25",
   "5c355a0e04535242255a5c2f162591c0ed6c2bea903afec909c55da1238decfd",
-  "adf13365b17c82c3acbee6a6619e566bc6f77e050e99de083bc33c8ed24e55aa"
+  "adf13365b17c82c3acbee6a6619e566bc6f77e050e99de083bc33c8ed24e55aa",
+  "d96c0ad4c9941cc85e5bc487974baea06e8cd0ec5418f0f7cd94ae67618d2876"
  ],
  "/home/qidi/printer_data/config/klipper-macros-qd/q2_timelapse_note.cfg": [
   "802f393d9181bb549614eb6682b6fb4bf9726b8370fb40f5e1d5085881eea7d4"
@@ -210,7 +220,8 @@
  "/home/qidi/q2-notify/q2_notify_listen.sh": [
   "a25a2e5d15a42ab5424d9c53753821e3227cfcf25438a776a8b5b032cae70649",
   "3ba8ec94557bb7d353fe2ac37b4cba9b65cfd38be1971c6e833e8e77a4c5a6bb",
-  "4011844e0643bd7934c6004af237e1cf4e99cad4a6623d0a87693122badfcbf5"
+  "4011844e0643bd7934c6004af237e1cf4e99cad4a6623d0a87693122badfcbf5",
+  "55d139755da57a9fbbda1a6ad61f216a4ff09e10340bbcce98a39f98da0d3b10"
  ],
  "/home/qidi/q2-notify/q2_notify_send.sh": [
   "ee49f98455aa5440c120ff8132ad678af8ad9dc8c2b9ebedc6e5ab52c712ce8e",
