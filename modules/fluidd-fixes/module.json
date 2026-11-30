@@ -1,7 +1,7 @@
 {
  "id": "fluidd-fixes",
  "order": 19,
- "title": "Fluidd: file names and folders with special characters, upload/download tracking, controls while paused, SoC temperature, disk usage, print ETA",
+ "title": "Fluidd: file names and folders with special characters, upload/download tracking, controls while paused, SoC temperature, disk usage, print ETA, no \"502 Bad Gateway\" window while Moonraker restarts",
  "files": {
   "/home/qidi/fluidd/assets/index-DlFvHGAh.js": {
    "stock_sha256": "178b2e076d3a75716819ee13f9ea1f0c92e536546c8b2adafde8632f6723710c",
@@ -153,6 +153,10 @@
     [
      "},[e.socketConnected&&e.apiConnected&&(!e.klippyReady||e.hasWarnings)&&!e.inLayout&&e.$route.path!==\"/login\"?t(Y,[t(k,[t(_3e)],1)],1):e._e(),e.socketConnected&&e.apiConnected||!e.authenticated&&e.apiConnected?t(\"router-view\"):e._e(),t(r3e)],1),!e.socketConnected&&!e.apiConnected||!e.socketConnected&&e.authenticated?t(YCe):e._e(),t(\"file-system-download-dialog\"),t(NCe),t(\"spool-selection-dialog\"),t(yL),t(_L)],1),t(wCe),t(um,{attrs:{message:e.$t(\"app.file_system.overlay.drag_files_folders_upload\"),icon:\"$fileUpload\"},model:{value:e.dragState,callback:function(n){e.dragState=n}",
      "},[e.socketConnected&&e.apiConnected&&(!e.klippyReady||e.hasWarnings)&&!e.inLayout&&e.$route.path!==\"/login\"?t(Y,[t(k,[t(_3e)],1)],1):e._e(),e.socketConnected&&e.apiConnected||!e.authenticated&&e.apiConnected?t(\"router-view\"):e._e(),t(r3e)],1),!e.socketConnected&&!e.apiConnected||!e.socketConnected&&e.authenticated?t(YCe):e._e(),e.socketConnected?[t(\"file-system-download-dialog\"),t(NCe),t(\"spool-selection-dialog\"),t(yL),t(_L)]:e._e()],1),t(wCe),t(um,{attrs:{message:e.$t(\"app.file_system.overlay.drag_files_folders_upload\"),icon:\"$fileUpload\"},model:{value:e.dragState,callback:function(n){e.dragState=n}"
+    ],
+    [
+     "case 502:case 400:ye.debug(o.response.status,o.message,l),s[o.response.status].includes(c)||br.$emit(l||\"Server error\",{type:\"error\"});break;",
+     "case 502:ye.debug(o.response.status,o.message,l);break;case 400:ye.debug(o.response.status,o.message,l),s[o.response.status].includes(c)||br.$emit(l||\"Server error\",{type:\"error\"});break;"
     ]
    ]
   }
