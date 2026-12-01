@@ -287,8 +287,8 @@ class NotificationsOnUpdateTest(Base):
 class RealModulesTest(unittest.TestCase):
     def test_every_optional_module_can_be_recognised_on_a_printer(self):
         for m in build.load_modules():
-            if m.get("default", True):
-                continue
+            if m.get("default", True) or m["id"] == install.KERNEL_MODULE:
+                continue  # the kernel card has no files: tools/kernel.py does the work
             files = m.get("files", {})
             self.assertTrue(any("source" in s or s.get("base") == "printer" and s.get("edits") for s in files.values()),
                             m["id"] + " has neither an own file nor a config edit: keep_installed cannot see it")

@@ -19,13 +19,21 @@ OK = "q2-zram check 2026-12-01 21:59:48: all in place"
 
 
 class P:
-    """Answers the one command the check sends, like the printer would (as the marker lines)."""
-    def __init__(self, zram="1", status=OK, swap="1", high="251658240", late=0):
+    """Answers the commands the check sends, like the printer would (as the marker lines)."""
+    def __init__(self, zram="1", status=OK, swap="1", high="251658240", late=0, stale=None):
         self.zram, self.status, self.swap, self.high, self.late = zram, status, swap, high, late
+        self.stale = stale          # what the status file says until the check has been started again
         self.calls = 0
+        self.reruns = 0
 
     def _run(self, command, sudo=False, check=True, raw=False):
+        if command == install.LIMITS_RERUN:
+            self.reruns += 1
+            self.stale = None
+            return b""
         self.calls += 1
+        if self.stale is not None:
+            return ("Z=%s\nSW=%s\nH=%s\nS=%s\n" % (self.zram, self.swap, self.high, self.stale.replace("\n", "|"))).encode()
         status = self.status if self.calls > self.late else ""
         return ("Z=%s\nSW=%s\nH=%s\nS=%s\n" % (self.zram, self.swap, self.high, status.replace("\n", "|"))).encode()
 
@@ -43,6 +51,15 @@ class LimitsCheckTest(unittest.TestCase):
         self.assertEqual(result, "ok")
         self.assertIn("all in place", text)
         self.assertIn("240", text)
+
+    def test_the_check_on_the_printer_is_started_again_so_an_old_result_is_never_shown(self):
+        # the printer's own check ran before the installer's last restart of the AI service: its file is stale
+        old = "q2-zram check x: 1 problem(s)\nalgo_app oom_score_adj was 0, expected 500 (fixed until the next restart of the service)"
+        p = P(stale=old)
+        result, text = check(p)
+        self.assertEqual(p.reruns, 1)
+        self.assertEqual(result, "ok")
+        self.assertNotIn("oom_score_adj", text)
 
     def test_not_selected_is_silent(self):
         p = P()

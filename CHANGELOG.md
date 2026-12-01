@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- New optional step `--kernel ask|yes|no` (with `--kernel-image FILE`) and tool `tools/kernel.py` (status, backup, flash, set-flag, clear-flag, rollback, restore-recovery, rescue-help): puts the tweaked kernel "v6" on the printer's `recovery` partition and sets a 32-byte start flag in `misc`. You supply the image; its SHA-256 is checked before anything is written, copies of `recovery` and `misc` go to this PC first, everything written is read back, nothing is done while printing or heating, and the way back is `rollback` (SSH) or the Maskrom steps in `rescue-help`. The flag, restarts and a power cut were proven on a live 02.04 printer with an earlier PC script; the tool itself (written by the 03.04 project, wired in here) is tested only against a pretend printer, not yet on a real one. On 03.04 the U-Boot flag reader is NOT confirmed. The card `kernel-v6` has no files and is never offered by the optional-module loop.
+- Installer: after an install that includes `zram-swap`, a read-only check reports whether the memory limits are really in place (zram swap active, AI service limit 240 MB; on the factory kernel it says so and skips). A problem is shown, never fixed by the installer and never a failed install.
 - New module `zram-swap` (on by default, harmless on the stock kernel): **memory setup of the tweaked "v6" kernel, now automatic.**
   At every start it sets up one swap device in compressed RAM (320 MB, lz4, RAM use capped at 150 MB, priority 100; nothing is
   written to the eMMC, started twice it changes nothing) and adds `MemoryHigh=240M` for the AI service (QIDI's 200M would

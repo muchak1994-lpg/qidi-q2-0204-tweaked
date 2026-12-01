@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import build  # noqa: E402
 import install  # noqa: E402
 
-OPTIONAL = [m["id"] for m in build.load_modules() if not m.get("default", True)]
+OPTIONAL = [m["id"] for m in build.load_modules() if not m.get("default", True) and m["id"] != install.KERNEL_MODULE]
 
 
 class DefaultSetTests(unittest.TestCase):

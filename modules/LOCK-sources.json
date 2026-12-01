@@ -35,6 +35,7 @@
  "hotend-fan-hysteresis": "d9187134e9aa9587591fc4ac359c1b7ebd24915d6f70c154d09d78bb1c59372f",
  "idle-timeout-drying": "280c2d889433c758ed5af37272eb8c2d7951f00e4585a44c9da696bd5eefbdc7",
  "journal-retention": "5ed2573d8d459fcd9ae569db506518e35116edf4793ee5da189b4e5f99e64d23",
+ "kernel-v6": "42c5ee6b8292e9efc4b0622f0f517f9fcfcf270a351b84a3f1c577f9284fa2fa",
  "klipper-priority": "dd31bd26957f627f417aa62da9bd8603ef4cb7f2851f9dbffc60ae3b5cf097bf",
  "legacy-qidilink-cleanup": "ab28f02c5b63a2b6557a71f44a06d3dcfeaf2cf3f5ca664542e52bb852d028cb",
  "load-temp-memory": "dc57ac9fcffbeb3e8eb7cb00ed652b8a134bb0b1bf4d24f4d3a585c723696f37",
