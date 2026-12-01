@@ -1,0 +1,21 @@
+{
+ "id": "drying-lower-no-rehome",
+ "order": 137,
+ "title": "Filament drying: 'Lower the bed' no longer homes again when all axes are already homed",
+ "files": {
+  "/home/qidi/printer_data/config/klipper-macros-qd/gcode_macro.cfg": {
+   "base": "printer",
+   "stock_sha256": "6c7cca893f4d57f9c170fca90bf3c30fbf821ba25ea3e9a789898a1988d33927",
+   "edits": [
+    [
+     "    G28\n    G1 Y260 F12000\n    G1 Z200 F480\n",
+     "    # q2-drying-lower-no-rehome: with all axes homed the motors have held the position since then, so the bed goes\n    # straight down (down first, away from the nozzle, then the head to the rear). Otherwise QIDI's homing and moves.\n    {% if printer.toolhead.homed_axes == \"xyz\" %}\n        RESPOND MSG=\"Filament drying: all axes are homed - the bed is lowered without homing again\"\n        SAVE_GCODE_STATE NAME=_TWEAKED_LOWER\n        G90\n        G1 Z200 F480\n        G1 Y260 F12000\n        RESTORE_GCODE_STATE NAME=_TWEAKED_LOWER\n    {% else %}\n        G28\n        G1 Y260 F12000\n        G1 Z200 F480\n    {% endif %}\n"
+    ]
+   ]
+  }
+ },
+ "restart": [
+  "klipper"
+ ],
+ "note": "QIDI's prepare_filament_dry (called by the drying button of the screen and of the Fluidd drying window) always runs G28 first, also a moment after the user has homed (seen on the author's printer, 01.12.2026). With homed_axes 'xyz' the homing is now left out: G90 inside a saved G-code state, Z200 first, then Y260. Any axis not homed (motors off, idle timeout, restart) = QIDI's sequence. A macro cut short by a cancel could leave the artificial position of the homing macro behind, but every cancel path ends with CANCEL_PRINT and its M84 (read in the code, not provoked). The homed case was tried on the author's printer on 01.12.2026 (console message, no homing, drying started after it)."
+}
