@@ -33,6 +33,28 @@ if url.endswith("/raw"):
     note(stream=url)
     if n == 0:
         sys.stdout.write(open(os.environ["FAKE_STREAM"]).read())
+elif ":8082/" in url:
+    # the touch service of the module printer-screen (a missing service = curl cannot connect)
+    mode = os.environ.get("FAKE_TOUCH", "acts")
+    action = url.split("action=")[1]
+    body = a[a.index("-d") + 1] if "-d" in a else ""
+    note(touch=action, body=body, header="X-Q2-Touch: 1" in a)
+    if mode == "missing":
+        sys.exit(7)
+    if action == "tap":
+        screen = open(os.environ["FAKE_SCREEN"]).read().strip() if os.path.exists(os.environ["FAKE_SCREEN"]) else "1"
+        if mode == "dark_first" and screen == "0":
+            open(os.environ["FAKE_SCREEN"], "w").write("1")        # the first touch only wakes the screen
+        elif mode != "ignores":
+            stop = json.loads(body)["x"] < 0.5
+            open(os.environ["FAKE_STATE"], "w").write("cancelled" if stop else "printing")
+elif "TWEAKED_NOTIFY" in url:
+    print(json.dumps({"result": {"status": {"gcode_macro _TWEAKED_NOTIFY": {"ai_pause": int(os.environ.get("FAKE_AI_PAUSE", "0"))}}}}))
+elif "save_variables" in url:
+    print(json.dumps({"result": {"status": {"save_variables": {"variables": {"qdc_ai_error_code": os.environ.get("FAKE_ALARM", "")}}}}}))
+elif "SMART_STATUS" in url:
+    screen = open(os.environ["FAKE_SCREEN"]).read().strip() if os.path.exists(os.environ["FAKE_SCREEN"]) else "1"
+    print(json.dumps({"result": {"status": {"gcode_macro SMART_STATUS": {"ui_screen_active": int(screen)}}}}))
 elif "/printer/objects/query" in url:
     print(json.dumps({"result": {"status": {"print_stats": {"filename": os.environ.get("FAKE_FILE", "hdd500.gcode"), "state": open(os.environ["FAKE_STATE"]).read().strip()}}}}))
 elif "/printer/print/" in url:
@@ -70,15 +92,18 @@ class ListenTests(unittest.TestCase):
         self.tmp.cleanup()
 
     extra_env = {}
+    screen = "1"
 
     def listen(self, lines, state="paused", loops=1):
         (self.dir / "stream").write_text("".join(l + "\n" for l in lines))
         (self.dir / "state").write_text(state)
+        (self.dir / "screen").write_text(self.screen)
         env = dict(os.environ, Q2_NOTIFY_CONF=str(self.conf), Q2_NOTIFY_CURL="python3 %s" % (self.dir / "curl.py"),
                    Q2_NOTIFY_VIDEO="python3 %s" % (self.dir / "video.py"), Q2_NOTIFY_RETRY="0",
                    Q2_NOTIFY_SEND="python3 %s" % (self.dir / "send.py"), **self.extra_env,
                    Q2_NOTIFY_LOOPS=str(loops), FAKE_LOG=str(self.log), FAKE_STREAM=str(self.dir / "stream"),
-                   FAKE_STATE=str(self.dir / "state"))
+                   FAKE_STATE=str(self.dir / "state"), FAKE_SCREEN=str(self.dir / "screen"),
+                   Q2_NOTIFY_STEP="0", Q2_NOTIFY_WAIT_TRIES="3")
         r = subprocess.run(["sh", str(LISTEN)], env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         import time
@@ -163,6 +188,100 @@ class ListenTests(unittest.TestCase):
     def test_disabled_does_nothing(self):
         self.conf.write_text("ENABLED=0\nNTFY_SERVER=https://ntfy.example\nEVENTS_TOPIC=ev\nCMD_TOPIC=cmd\n")
         self.assertEqual(self.listen(["resume"]), [])
+
+
+    @staticmethod
+    def touches(calls):
+        return [(c["touch"], c.get("body")) for c in calls if "touch" in c]
+
+    STOP = '{"x": 0.3333, "y": 0.7353}'
+    CONTINUE = '{"x": 0.6667, "y": 0.7353}'
+
+
+class AlarmWindowTests(ListenTests):
+    """While the window of an AI alarm is on the screen, Stop/Continue press ITS button (30.11.2026)."""
+
+    def alarm(self, kind="foreign", **env):
+        self.extra_env = dict(FAKE_ALARM="%s=1 status=1 time=1796048191" % kind, FAKE_AI_PAUSE="1", **env)
+
+    def test_stop_presses_stop_printing_and_does_not_call_moonraker(self):
+        self.alarm()
+        calls = self.listen(["cancel"], state="paused")
+        self.assertEqual(self.touches(calls), [("arm", "{}"), ("tap", self.STOP), ("disarm", "{}")])
+        self.assertEqual(self.posts(calls), [])
+
+    def test_continue_presses_continue_printing(self):
+        self.alarm("noodle")
+        calls = self.listen(["resume"], state="paused")
+        self.assertEqual(self.touches(calls), [("arm", "{}"), ("tap", self.CONTINUE), ("disarm", "{}")])
+        self.assertEqual(self.posts(calls), [])
+
+    def test_every_touch_carries_the_safety_header(self):
+        self.alarm()
+        calls = self.listen(["cancel"], state="paused")
+        self.assertTrue(all(c["header"] for c in calls if "touch" in c))
+
+    def test_a_dark_screen_is_woken_and_the_button_pressed_again(self):
+        self.alarm(FAKE_TOUCH="dark_first")
+        self.screen = "0"
+        calls = self.listen(["cancel"], state="paused")
+        self.assertEqual([a for a, _ in self.touches(calls)], ["arm", "tap", "tap", "disarm"])
+        self.assertEqual(self.posts(calls), [])
+
+    def test_an_awake_screen_is_touched_once(self):
+        self.alarm()
+        calls = self.listen(["cancel"], state="paused")
+        self.assertEqual([a for a, _ in self.touches(calls)].count("tap"), 1)
+
+    def test_without_the_touch_service_the_plain_call_is_made(self):
+        self.alarm(FAKE_TOUCH="missing")
+        calls = self.listen(["cancel"], state="paused")
+        self.assertEqual(self.posts(calls), ["cancel"])
+
+    def test_when_the_touch_does_nothing_the_plain_call_is_made_and_the_touch_is_switched_off(self):
+        self.alarm(FAKE_TOUCH="ignores")
+        calls = self.listen(["cancel"], state="paused")
+        self.assertEqual(self.posts(calls), ["cancel"])
+        self.assertEqual(self.touches(calls)[-1][0], "disarm")
+
+    def test_a_screen_that_never_wakes_falls_back_to_the_plain_call(self):
+        self.alarm(FAKE_TOUCH="ignores")
+        self.screen = "0"
+        calls = self.listen(["resume"], state="paused")
+        self.assertEqual(self.posts(calls), ["resume"])
+
+    def test_other_pauses_are_not_touched(self):
+        self.plain_call_only("", ai_pause="0")
+
+    def plain_call_only(self, alarm, ai_pause="1"):
+        self.extra_env = {"FAKE_ALARM": alarm, "FAKE_AI_PAUSE": ai_pause}
+        calls = self.listen(["cancel"], state="paused")
+        self.assertEqual(self.touches(calls), [])
+        self.assertEqual(self.posts(calls), ["cancel"])
+
+    def test_the_button_is_pressed_although_the_ai_has_cleared_its_record(self):
+        # 01.12.2026: 1 s after the pause the record said status=0 while the window stayed on the screen.
+        self.extra_env = {"FAKE_ALARM": "foreign=0 status=0 time=1796115774", "FAKE_AI_PAUSE": "1"}
+        calls = self.listen(["cancel"], state="paused")
+        self.assertEqual([a for a, _ in self.touches(calls)].count("tap"), 1)
+        self.assertEqual(self.posts(calls), [])
+
+    def test_an_old_cleared_alarm_is_not_touched_at_a_pause_of_another_kind(self):
+        self.plain_call_only("foreign=0 status=0 time=1796048191", ai_pause="0")
+
+    def test_a_later_pause_of_another_kind_is_not_touched_although_an_alarm_is_still_stored(self):
+        self.plain_call_only("foreign=1 status=1 time=1796048191", ai_pause="0")
+
+    def test_nothing_is_touched_when_the_print_is_not_paused(self):
+        self.alarm()
+        calls = self.listen(["cancel", "resume"], state="printing")
+        self.assertEqual(self.touches(calls), [])
+        self.assertEqual(self.posts(calls), [])
+
+    def test_a_second_stop_after_the_first_does_nothing(self):
+        self.alarm()
+        calls = self.listen(["cancel", "cancel"], state="paused")
+        self.assertEqual([a for a, _ in self.touches(calls)].count("tap"), 1)
 
 
 if __name__ == "__main__":

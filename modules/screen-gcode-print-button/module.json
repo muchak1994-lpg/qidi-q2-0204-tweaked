@@ -1,0 +1,20 @@
+{
+ "id": "screen-gcode-print-button",
+ "order": 136,
+ "title": "Screen: Print on the 'Match filament' page also works for a plain .gcode file (no list of used extruders)",
+ "files": {
+  "/home/qidi/QIDI_Client/bin/qidiclient": {
+   "byte_edits": [
+    [
+     862188,
+     "f35351a9",
+     "e1fcff17"
+    ]
+   ]
+  }
+ },
+ "restart": [
+  "qidi-client"
+ ],
+ "note": "With a plain .gcode the screen program finds no list of used extruders (it reads only '; used_extruders = ...', which OrcaSlicer does not write). QIDI's 'Match filament' page then shows the external-filament text and returns without touching the Print button, so it stays as it was: grey after every start of the screen program, active after a .3mf was viewed (both seen on the printer, 01.12.2026). One instruction at 0x4d27ec: instead of the branch's own copy of the cleanup, jump to the end of the same function (0x4d1b70), which applies QIDI's rule (the 'unmatched' flag, already cleared on this path, or a busy printer state disables the button) and then runs the same cleanup and returns. A .3mf with an empty filament list takes the same branch. Checked on a PC (disassembly and emulation) and on the author's printer on 01.12.2026 (Print active for a plain .gcode, the print started with enable_box ending 0); not tried with a Box."
+}

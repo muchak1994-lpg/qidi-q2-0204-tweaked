@@ -35,10 +35,26 @@ REPO = Path(__file__).resolve().parent.parent
 MODULES = REPO / "modules"
 BUILD = REPO / "work" / "build"
 LOCK = MODULES / "LOCK.json"
+SOURCES = MODULES / "LOCK-sources.json"   # a sum of the SOURCES of every module (needs no firmware): a test notices a forgotten --update-lock
 
 
 class BuildError(Exception):
     pass
+
+
+def source_digests():
+    """module id -> sha256 over every file of the module (module.json and files/**), line ends as LF; needs no firmware."""
+    out = {}
+    for mod in sorted(p for p in MODULES.iterdir() if (p / "module.json").is_file()):
+        h = hashlib.sha256()
+        for f in sorted((q for q in mod.rglob("*") if q.is_file() and "__pycache__" not in q.parts and q.suffix != ".pyc"),
+                        key=lambda q: q.relative_to(mod).as_posix()):    # Windows and Linux sort paths differently
+            data = f.read_bytes()
+            if b"\0" not in data:
+                data = data.replace(b"\r\n", b"\n")
+            h.update(f.relative_to(mod).as_posix().encode("utf-8") + b"\0" + hashlib.sha256(data).digest())
+        out[mod.name] = h.hexdigest()
+    return out
 
 
 def load_modules():
@@ -187,7 +203,8 @@ def main(argv=None):
             hist_path.write_text(json.dumps({k: v for k, v in sorted(history.items()) if v}, indent=1) + "\n",
                                  encoding="utf-8")
             LOCK.write_text(json.dumps(result, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-            print("LOCK.json updated (earlier results kept in LOCK-history.json)")
+            SOURCES.write_text(json.dumps(source_digests(), indent=1, sort_keys=True) + "\n", encoding="utf-8")
+            print("LOCK.json updated (earlier results kept in LOCK-history.json), LOCK-sources.json written")
         elif LOCK.is_file():
             lock = json.loads(LOCK.read_text(encoding="utf-8"))
             if lock != result:
