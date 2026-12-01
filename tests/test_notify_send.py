@@ -145,15 +145,30 @@ class SendTests(unittest.TestCase):
         p.write_text("#!/bin/sh\necho %s\n" % seconds)
         return p
 
-    def test_est_token_gives_the_whole_estimate_and_the_finish_time(self):
-        # the macros pass a line break as the two characters \n; the sender turns it into a real one
-        (call,) = self.run_send("--tsv", "\t".join(["Print started", "hdd500.gcode\\n@@EST:900@@", "3"]),
+    def test_est_token_gives_the_whole_estimate_and_the_earliest_finish_time(self):
+        # sent the moment the print file is taken: the slicer's estimate does not count the preparing still to come
+        (call,) = self.run_send("--tsv", "\t".join(["Print started", "hdd500.gcode\\n@@EST:0@@", "3"]),
                                 Q2_NOTIFY_ETA="sh %s" % self.eta_script("11100"), TZ="UTC", Q2_NOTIFY_NOW="1000000000")
-        self.assertEqual(self.body(call)["message"], "hdd500.gcode\nestimated 3h 05m, done at 04:51")
+        self.assertEqual(self.body(call)["message"],
+                         "hdd500.gcode\nestimated 3h 05m + preparing, done after 04:51")
 
     def test_est_token_without_an_estimate_leaves_no_empty_line(self):
-        (call,) = self.run_send("--tsv", "\t".join(["Print started", "hdd500.gcode\\n100 layers\\n@@EST:900@@", "3"]), Q2_NOTIFY_ETA="true", TZ="UTC")
+        (call,) = self.run_send("Print started", "hdd500.gcode\n100 layers\n@@EST:0@@", Q2_NOTIFY_ETA="true", TZ="UTC")
         self.assertEqual(self.body(call)["message"], "hdd500.gcode\n100 layers")
+
+    def test_layers_token_becomes_the_layer_count(self):
+        (call,) = self.run_send("Print started", "hdd500.gcode\n@@LAYERS@@", Q2_NOTIFY_ETA="sh %s" % self.eta_script("192"))
+        self.assertEqual(self.body(call)["message"], "hdd500.gcode\n192 layers")
+
+    def test_layers_token_without_a_layer_count_leaves_no_empty_line(self):
+        for answer in ("true", "sh %s" % self.eta_script("0")):
+            with self.subTest(answer):
+                self.out.unlink(missing_ok=True)
+                (call,) = self.run_send("Print started", "hdd500.gcode\n@@LAYERS@@\nlast line", Q2_NOTIFY_ETA=answer)
+                self.assertEqual(self.body(call)["message"], "hdd500.gcode\nlast line")
+        self.out.unlink()
+        (call,) = self.run_send("Print started", "hdd500.gcode\n@@LAYERS@@\n@@EST:0@@", Q2_NOTIFY_ETA="true")
+        self.assertEqual(self.body(call)["message"], "hdd500.gcode")
 
     # ---- the end of a print: the macro cannot tell finished from cancelled (QIDI wipes print_stats), Moonraker's history can ----
     END_MESSAGE = "hdd500.gcode\\nprinted in 5h 07m, filament @@FIL:28000@@||hdd500.gcode\\nstopped at layer 98/120 after 5h 07m"

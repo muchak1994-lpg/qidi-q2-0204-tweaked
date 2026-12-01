@@ -105,8 +105,27 @@ expand_eta() {  # @@ETA:ELAPSED:FALLBACK@@ becomes "<time left> left, done at @@
     done
     printf '%s' "$msg"
 }
-expand_est() {  # @@EST:ELAPSED@@ becomes "estimated <the slicer's whole estimate>, done at @@+SECONDS@@" (SECONDS = the estimate minus
-                # ELAPSED); without an estimate the token and the line break in front of it are removed
+drop_token() {  # $1 without the token $2 and the line break in front of it
+    # the line break is a real newline here (--tsv turned the two characters \n into one): hide it from sed
+    nlc=$(printf '\001')
+    printf '%s' "$1" | tr '\n' '\001' | sed -e "s/$nlc$2//" -e "s/$2//" | tr '\001' '\n'
+}
+expand_layers() {  # @@LAYERS@@ becomes "<n> layers" (from the header of the print file); unknown: the token goes
+    msg=$1
+    case "$msg" in
+        *@@LAYERS@@*)
+            n=$($ETA --layers 2>/dev/null | head -n 1 | tr -cd '0-9')
+            if [ -n "$n" ] && [ "$n" -gt 0 ]; then
+                msg=$(printf '%s' "$msg" | sed "s/@@LAYERS@@/$n layers/")
+            else
+                msg=$(drop_token "$msg" '@@LAYERS@@')
+            fi ;;
+    esac
+    printf '%s' "$msg"
+}
+expand_est() {  # @@EST:ELAPSED@@ becomes "estimated <the slicer's whole estimate> + preparing, done after @@+SECONDS@@"
+                # (SECONDS = the estimate minus ELAPSED; the message goes out before the start-up, which the estimate does not
+                # count); without an estimate the token and the line break in front of it are removed
     msg=$1
     while :; do
         tok=$(printf '%s' "$msg" | sed -n 's/.*\(@@EST:[0-9][0-9]*@@\).*/\1/p' | head -n 1)
@@ -117,11 +136,9 @@ expand_est() {  # @@EST:ELAPSED@@ becomes "estimated <the slicer's whole estimat
         if [ -n "$total" ] && [ "$total" -gt 0 ] && [ -n "$left" ]; then
             m=$((total / 60))
             if [ "$m" -ge 60 ]; then text=$(printf '%dh %02dm' $((m / 60)) $((m % 60))); else text="$m min"; fi
-            new=$(printf '%s' "$msg" | sed "s/$tok/estimated $text, done at @@+$left@@/")
+            new=$(printf '%s' "$msg" | sed "s/$tok/estimated $text + preparing, done after @@+$left@@/")
         else
-            # the line break is already a real newline here (--tsv turned the two characters \n into one): hide it from sed
-            nlc=$(printf '\001')
-            new=$(printf '%s' "$msg" | tr '\n' '\001' | sed -e "s/$nlc$tok//" -e "s/$tok//" | tr '\001' '\n')
+            new=$(drop_token "$msg" "$tok")
         fi
         [ "$new" = "$msg" ] && break    # never loop for ever if a token could not be replaced
         msg=$new
@@ -168,6 +185,7 @@ expand_end() {  # title @@END@@: the end of a print. On the QIDI printer print_s
     esac
 }
 expand_end
+MESSAGE=$(expand_layers "$MESSAGE")
 MESSAGE=$(expand_est "$MESSAGE")
 MESSAGE=$(expand_eta "$MESSAGE")
 MESSAGE=$(expand_fil "$MESSAGE")
