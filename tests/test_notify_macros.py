@@ -93,15 +93,18 @@ class NotifyMacroTests(unittest.TestCase):
                 self.sent.append(args[1].split(TAB))
         return text
 
+    def ai_alarm(self, kind):
+        # what the printer showed on 01.12.2026: the AI has already cleared its record, q2_ai_alarm still remembers it
+        self.printer["save_variables"]["variables"]["qdc_ai_error_code"] = "%s=0 status=0 time=1796115774" % kind
+        self.printer["q2_ai_alarm"] = {"recent": kind}
+
     def pause(self, **kw):
         self.printer["print_stats"].update(state="paused", info={"current_layer": 12, "total_layer": 100}, **kw)
 
     def test_pause_reason_each_of_five(self):
         cases = [
-            ("AI spaghetti", lambda: self.printer["save_variables"]["variables"].update(
-                qdc_ai_error_code="noodle=1 status=1 time=1763600000")),
-            ("AI foreign object", lambda: self.printer["save_variables"]["variables"].update(
-                qdc_ai_error_code="foreign=1 status=1 time=1763600000")),
+            ("AI spaghetti", lambda: self.ai_alarm("noodle")),
+            ("AI foreign object", lambda: self.ai_alarm("foreign")),
             ("filament runout", lambda: self.printer["filament_switch_sensor filament_switch_sensor"].update(
                 filament_detected=False)),
             ("M0/M25 in G-code", lambda: self.state.update(reason="M0")),
@@ -127,19 +130,20 @@ class NotifyMacroTests(unittest.TestCase):
 
     def test_the_foreign_object_pause_has_the_buttons_of_the_screen_window(self):
         # 30.11.2026: the names in ntfy must be the names of the buttons in the printer's window (the listener still gets resume/cancel).
-        self.printer["save_variables"]["variables"]["qdc_ai_error_code"] = "foreign=1 status=1 time=1763600000"
+        # 01.12.2026: and in the same order, Stop on the left.
+        self.ai_alarm("foreign")
         self.pause()
         self.run_tick()
         f = self.sent[0]
         self.assertEqual(f[0], "Print paused: AI foreign object")
-        self.assertEqual(f[6:9], ["Continue Printing=resume", "Stop Printing=cancel"])
+        self.assertEqual(f[6:9], ["Stop Printing=cancel", "Continue Printing=resume"])
 
     def test_the_spaghetti_pause_has_the_same_buttons(self):
-        self.printer["save_variables"]["variables"]["qdc_ai_error_code"] = "noodle=1 status=1 time=1763600000"
+        self.ai_alarm("noodle")
         self.pause()
         self.run_tick()
         self.assertEqual(self.sent[0][0], "Print paused: AI spaghetti")
-        self.assertEqual(self.sent[0][6:9], ["Continue Printing=resume", "Stop Printing=cancel"])
+        self.assertEqual(self.sent[0][6:9], ["Stop Printing=cancel", "Continue Printing=resume"])
 
     def test_light_is_switched_on_and_given_time_before_the_picture(self):
         self.pause()
@@ -197,6 +201,35 @@ class NotifyMacroTests(unittest.TestCase):
         text = "\n".join(self.all_gcode)
         for forbidden in ("M104", "M109", "M140", "M190", "M141", "M191", "SET_HEATER_TEMPERATURE", "TEMPERATURE_WAIT"):
             self.assertNotIn(forbidden, text)
+
+    def test_a_manual_pause_after_the_ai_rewrote_its_record_is_manual(self):
+        # The AI writes "status=0" records of its own during a print; that alone must never make a pause an AI alarm,
+        # because the listener would then press the printer's screen.
+        self.printer["print_stats"]["state"] = "printing"
+        self.run_tick()
+        self.printer["save_variables"]["variables"]["qdc_ai_error_code"] = "foreign=0 status=0 time=1796115774"
+        self.printer["q2_ai_alarm"] = {"recent": ""}
+        self.pause()
+        self.run_tick()
+        self.assertEqual(self.sent[0][0], "Print paused: manual")
+        self.assertEqual(self.state["ai_pause"], 0)
+
+    def test_a_cleared_spaghetti_record_does_not_rename_a_foreign_object_alarm(self):
+        # 01.12.2026, 10:15: the record read "noodle=0 status=0" when the notification looked, and it said "AI spaghetti".
+        self.ai_alarm("foreign")
+        self.printer["save_variables"]["variables"]["qdc_ai_error_code"] = "noodle=0 status=0 time=1796116517"
+        self.pause()
+        self.run_tick()
+        self.assertEqual(self.sent[0][0], "Print paused: AI foreign object")
+
+    def test_an_ai_pause_is_marked_for_the_listener(self):
+        self.ai_alarm("foreign")
+        self.pause()
+        self.run_tick()
+        self.assertEqual(self.state["ai_pause"], 1)
+
+    def test_the_config_loads_the_alarm_memory(self):
+        self.assertIn("q2_ai_alarm", self.cfg)
 
     def test_stale_ai_code_from_an_earlier_print_is_not_reported(self):
         self.printer["save_variables"]["variables"]["qdc_ai_error_code"] = "noodle=1 status=1 time=1"

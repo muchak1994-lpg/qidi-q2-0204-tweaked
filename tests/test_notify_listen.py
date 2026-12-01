@@ -49,7 +49,7 @@ elif ":8082/" in url:
             stop = json.loads(body)["x"] < 0.5
             open(os.environ["FAKE_STATE"], "w").write("cancelled" if stop else "printing")
 elif "TWEAKED_NOTIFY" in url:
-    print(json.dumps({"result": {"status": {"gcode_macro _TWEAKED_NOTIFY": {"ai_pause": int(os.environ.get("FAKE_AI_PAUSE", "1"))}}}}))
+    print(json.dumps({"result": {"status": {"gcode_macro _TWEAKED_NOTIFY": {"ai_pause": int(os.environ.get("FAKE_AI_PAUSE", "0"))}}}}))
 elif "save_variables" in url:
     print(json.dumps({"result": {"status": {"save_variables": {"variables": {"qdc_ai_error_code": os.environ.get("FAKE_ALARM", "")}}}}}))
 elif "SMART_STATUS" in url:
@@ -202,7 +202,7 @@ class AlarmWindowTests(ListenTests):
     """While the window of an AI alarm is on the screen, Stop/Continue press ITS button (30.11.2026)."""
 
     def alarm(self, kind="foreign", **env):
-        self.extra_env = dict(FAKE_ALARM="%s=1 status=1 time=1796048191" % kind, **env)
+        self.extra_env = dict(FAKE_ALARM="%s=1 status=1 time=1796048191" % kind, FAKE_AI_PAUSE="1", **env)
 
     def test_stop_presses_stop_printing_and_does_not_call_moonraker(self):
         self.alarm()
@@ -251,15 +251,7 @@ class AlarmWindowTests(ListenTests):
         self.assertEqual(self.posts(calls), ["resume"])
 
     def test_other_pauses_are_not_touched(self):
-        for text in ("", "filament=1 x"):
-            with self.subTest(text):
-                for f in (self.log, Path(str(self.log) + ".conn")):
-                    if f.exists():
-                        f.unlink()
-                self.extra_env = {"FAKE_ALARM": text}
-                calls = self.listen(["cancel"], state="paused")
-                self.assertEqual(self.touches(calls), [])
-                self.assertEqual(self.posts(calls), ["cancel"])
+        self.plain_call_only("", ai_pause="0")
 
     def plain_call_only(self, alarm, ai_pause="1"):
         self.extra_env = {"FAKE_ALARM": alarm, "FAKE_AI_PAUSE": ai_pause}
@@ -267,11 +259,15 @@ class AlarmWindowTests(ListenTests):
         self.assertEqual(self.touches(calls), [])
         self.assertEqual(self.posts(calls), ["cancel"])
 
-    def test_an_old_cleared_alarm_is_never_touched(self):
-        self.plain_call_only("foreign=0 status=0 time=1796048191")
+    def test_the_button_is_pressed_although_the_ai_has_cleared_its_record(self):
+        # 01.12.2026: 1 s after the pause the record said status=0 while the window stayed on the screen.
+        self.extra_env = {"FAKE_ALARM": "foreign=0 status=0 time=1796115774", "FAKE_AI_PAUSE": "1"}
+        calls = self.listen(["cancel"], state="paused")
+        self.assertEqual([a for a, _ in self.touches(calls)].count("tap"), 1)
+        self.assertEqual(self.posts(calls), [])
 
-    def test_a_cleared_spaghetti_alarm_is_never_touched(self):
-        self.plain_call_only("noodle=5 status=0 time=1796048191")
+    def test_an_old_cleared_alarm_is_not_touched_at_a_pause_of_another_kind(self):
+        self.plain_call_only("foreign=0 status=0 time=1796048191", ai_pause="0")
 
     def test_a_later_pause_of_another_kind_is_not_touched_although_an_alarm_is_still_stored(self):
         self.plain_call_only("foreign=1 status=1 time=1796048191", ai_pause="0")

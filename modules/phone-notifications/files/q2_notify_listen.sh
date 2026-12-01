@@ -49,14 +49,11 @@ print_state() {
         | sed -n 's/.*"state": *"\([a-z]*\)".*/\1/p' | head -n 1
 }
 
-# True only when THIS pause was announced as an AI alarm (the notification macro knows why) AND the stored alarm is still
-# active (status=1). An old alarm stays in the variables with status=0; the screen then shows something else and must not
-# be touched.
+# True only when THIS pause was announced as an AI alarm (the notification macro knows why). The stored alarm text is no
+# help: the AI overwrites it with "status=0" 1-2 s after the pause while its window stays on the screen (01.12.2026).
 alarm_window() {
     $CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?gcode_macro%20_TWEAKED_NOTIFY=ai_pause" 2>/dev/null \
-        | grep -qE '"ai_pause": *1([^0-9]|$)' || return 1
-    $CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?save_variables=variables" 2>/dev/null \
-        | grep -qE '"qdc_ai_error_code": *"(foreign|noodle)=[0-9]+ status=1[ "]'
+        | grep -qE '"ai_pause": *1([^0-9]|$)'
 }
 
 # Whether the backlight is on.

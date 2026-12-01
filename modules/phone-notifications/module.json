@@ -4,6 +4,9 @@
  "default": false,
  "title": "Phone notifications (ntfy): start, 25/50/75%, pause with reason, end, errors; Resume/Cancel/timelapse from the phone (optional)",
  "files": {
+  "/home/qidi/klipper/klippy/extras/q2_ai_alarm.py": {
+   "source": "files/q2_ai_alarm.py"
+  },
   "/home/qidi/q2-notify/q2_notify_send.sh": {
    "source": "files/q2_notify_send.sh"
   },
