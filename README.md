@@ -10,11 +10,11 @@ Community fixes and small improvements for the **QIDI Q2** 3D printer running fi
 
 ## What it fixes
 
-82 modules (80 installed by default; `phone-notifications` and `start-keep-xy` are optional, with `--with`): screen program (print queue from 03.02, update popup off, dark mode for the light,
+83 modules (81 installed by default; `phone-notifications` and `start-keep-xy` are optional, with `--with`): screen program (print queue from 03.02, update popup off, dark mode for the light,
 filament drying fixes), Klipper fixes (bed mesh probe retries, homing, fuzzy skin, hotend fan, QIDI Box heaters
 and fan threshold, MCU errors, safe settings saving and more, several from upstream Klipper), macros (Z homing
 guard, load temperature after a hotter filament, drying from Fluidd), Moonraker/Fluidd fixes, stable Ethernet MAC,
-the missing camera-AI libraries, memory fixes for the AI service, the printer's screen (view and touch) in Fluidd, and a longer system log.
+the missing camera-AI libraries, memory fixes for the AI service (including swap in compressed RAM with a check of its limits, for the tweaked kernel), the printer's screen (view and touch) in Fluidd, and a longer system log.
 **Full list with the problem each one solves: [docs/FIXES.md](docs/FIXES.md).**
 
 ## Principles
@@ -94,7 +94,7 @@ log in later (run the installer again, or over SSH: `sudo tailscale up --accept-
 
 ### Phone notifications (optional, ntfy)
 
-At the end of the install, one after the other with the other optional extras (each: question, yes = done right away, no = next question), the installer asks whether to set up messages on your phone: print started, 25/50/75 %, finished, **paused with the reason**
+At the end of the install, one after the other with the other optional extras (each: question, yes = done right away, no = next question), the installer asks whether to set up messages on your phone: print started (as soon as the printer takes the file, before heating), 25/50/75 %, finished, **paused with the reason**
 (with a camera picture and Resume / Cancel buttons), errors, and a link to the timelapse video on a button (it opens from the printer, so the phone must be on the home network or Tailscale). It uses the free ntfy app and
 server (ntfy.sh) - no account, no phone number; or your own ntfy server. The installer shows a random channel name to subscribe to in the app
 (in the window, and saved in a file `backups/notify-<printer address>-channel.txt` on your PC so it is not lost when the window closes) and sends a test message. `--notify yes|no` answers in advance; uninstall removes it.

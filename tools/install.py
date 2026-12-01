@@ -1198,6 +1198,55 @@ def do_install(p, selected, changes, host, backups=BACKUPS, actions=None, resume
     return backup
 
 
+# ------------------------------------------------------------------ memory limits check (zram-swap)
+LIMITS_COMMAND = (
+    "echo Z=$(test -e /sys/block/zram0 && echo 1 || echo 0); "
+    "echo SW=$(grep -c '^/dev/zram0 ' /proc/swaps); "
+    "echo H=$(systemctl show algo_app -p MemoryHigh --value); "
+    "echo S=$(cat /run/q2-zram.status 2>/dev/null | tr '\n' '|')")
+
+
+def limits_check(p, selected, wait=60, sleep=time.sleep):
+    """After the install: are the memory limits really in place? Reads what the printer's own check
+    (q2-zram-check, /run/q2-zram.status) found and whether zram is swapping. Read only; any problem here
+    is reported and never fails the install. Returns ok / problem / skipped / pending / error / None."""
+    if not any(m["id"] == "zram-swap" for m in selected):
+        return None
+    try:
+        info = {}
+        for _ in range(max(1, wait // 3)):
+            data = p._run(LIMITS_COMMAND, sudo=True, check=False)
+            info = dict(line.split("=", 1) for line in (data or b"").decode("utf-8", "replace").splitlines()
+                        if "=" in line)
+            if info.get("Z") == "0" or info.get("S"):
+                break  # no zram on this kernel, or the check has written its result
+            sleep(3)
+        if info.get("Z") != "1":
+            print("Memory limits: not checked (this is the factory kernel: it has no zram and the AI service "
+                  "limit is QIDI's own).")
+            return "skipped"
+        status = [l for l in info.get("S", "").split("|") if l.strip()]
+        if not status:
+            print("Memory limits: the printer's check has not finished yet. Look at /run/q2-zram.status in a minute.")
+            return "pending"
+        problems = [l for l in status[1:]] if len(status) > 1 else []
+        if info.get("SW") != "1":
+            problems.append("zram swap is not active")
+        if "all in place" in status[0] and not problems:
+            high = info.get("H", "")
+            mb = " (AI service limit %d MB)" % (int(high) // 1048576) if high.isdigit() else ""
+            print("Memory limits: all in place - zram swap active%s." % mb)
+            return "ok"
+        print("Memory limits: PROBLEM - the printer reports:")
+        for line in problems or status:
+            print("  " + line)
+        print("  Nothing was changed by this check. Details: /run/q2-zram.status on the printer.")
+        return "problem"
+    except Exception as exc:  # a check, never a reason to fail the install
+        print("Memory limits could not be checked:", str(exc).splitlines()[0] if str(exc) else exc)
+        return "error"
+
+
 # ------------------------------------------------------------------ toolhead check (thr-accel-check)
 THR_FILES = ("bootloader.bin", "application.bin", "report.json")
 THR_SAVE_DIR = "/home/qidi/printer_data/config/q2_thr_backup"
@@ -1697,6 +1746,7 @@ def main(argv=None):
                 toolhead_offer(p, mode)
             except Exception as exc:  # a check, never a reason to fail the install
                 print("Toolhead check skipped:", str(exc).splitlines()[0] if str(exc) else exc)
+        limits_check(p, selected)
         mode = args.tailscale
         if mode == "ask" and not sys.stdin.isatty():
             mode = "no"  # no one to ask (scripted run)

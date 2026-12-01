@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -24,7 +25,7 @@ ETA = FILES / "q2_notify_eta.py"
 SEND = FILES / "q2_notify_send.sh"
 
 
-def serve(filename, estimated, history=None, **meta):
+def serve(filename, estimated, history=None, sdcard=None, **meta):
     """A stand-in Moonraker: print_stats says which file is printing, metadata gives its estimate.
     history = list of answers of /server/history/list (each a list of jobs); the last one repeats."""
     answers = list(history or [])
@@ -34,6 +35,8 @@ def serve(filename, estimated, history=None, **meta):
             u = urlparse(self.path)
             if u.path == "/server/history/list" and answers:
                 body = {"result": {"count": 1, "jobs": answers.pop(0) if len(answers) > 1 else answers[0]}}
+            elif u.path == "/printer/objects/query" and u.query == "virtual_sdcard":
+                body = {"result": {"status": {"virtual_sdcard": sdcard or {}}}}
             elif u.path == "/printer/objects/query":
                 body = {"result": {"status": {"print_stats": {"filename": filename}}}}
             elif u.path == "/server/files/metadata" and parse_qs(u.query).get("filename") == [filename]:
@@ -98,6 +101,61 @@ class EtaHelperTests(unittest.TestCase):
             srv, url = serve("a.gcode", 3644, **meta)
             self.addCleanup(srv.shutdown)
             self.assertEqual(run_eta(7960, url, "--weight"), "")
+
+    # ---- --layers: the layer count of the file that is printing, from its header (Klipper learns it only later, from the
+    # start G-code, and Moonraker's metadata has none for Orca files) ----
+    HEADER = b"; HEADER_BLOCK_START\n; BambuStudio\n; total layer number: 192\n; HEADER_BLOCK_END\nG28\n"
+
+    def folder(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return Path(tmp.name)
+
+    def layers(self, path, plate="1"):
+        srv, url = serve("a.gcode", 600, sdcard={"file_path": None if path is None else str(path), "plate_index": plate})
+        self.addCleanup(srv.shutdown)
+        r = subprocess.run([sys.executable, "-I", str(ETA), "--layers"], capture_output=True, text=True, timeout=30,
+                           env=dict(os.environ, Q2_MOONRAKER=url))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def test_layers_from_a_plain_gcode_file(self):
+        path = self.folder() / "Wieża 12mm (v2).gcode"
+        path.write_bytes(self.HEADER)
+        self.assertEqual(self.layers(path), "192")
+
+    def test_layers_from_the_printed_plate_of_a_3mf_file(self):
+        path = self.folder() / "two plates.gcode.3mf"
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("Metadata/plate_1.gcode", self.HEADER)
+            z.writestr("Metadata/plate_2.gcode", self.HEADER.replace(b"192", b"37"))
+        self.assertEqual(self.layers(path, "2"), "37")
+        self.assertEqual(self.layers(path, "1"), "192")
+
+    def test_layers_is_the_number_the_printer_will_show_later(self):
+        # the start G-code tells Klipper the total ("Layer x/193" in the later messages); the header can differ by one
+        path = self.folder() / "a.gcode"
+        path.write_bytes(self.HEADER + b"; machine_start_gcode = SET_PRINT_STATS_INFO TOTAL_LAYER=7\n"
+                         + b"SET_PRINT_STATS_INFO TOTAL_LAYER=193\nG1 X1\n")
+        self.assertEqual(self.layers(path), "193")
+        path.write_bytes(self.HEADER + b"SET_PRINT_STATS_INFO TOTAL_LAYER=0\n")     # says nothing: the header counts
+        self.assertEqual(self.layers(path), "192")
+        path.write_bytes(b"G28\nSET_PRINT_STATS_INFO TOTAL_LAYER=5\n")             # a file without that header
+        self.assertEqual(self.layers(path), "5")
+
+    def test_layers_are_found_behind_a_picture_at_the_start_of_the_file(self):
+        path = self.folder() / "a.gcode"
+        path.write_bytes(self.HEADER + b"; thumbnail data\n" * 8000 + b"SET_PRINT_STATS_INFO TOTAL_LAYER=193\n")
+        self.assertEqual(self.layers(path), "193")
+
+    def test_layers_unknown_prints_nothing(self):
+        d = self.folder()
+        (d / "no header.gcode").write_bytes(b"G28\n; SET_PRINT_STATS_INFO TOTAL_LAYER=5\n")
+        (d / "broken.gcode.3mf").write_bytes(b"not a zip")
+        (d / "late.gcode").write_bytes(b"G1 X1\n" * 60000 + self.HEADER)         # only the start of the file is read
+        for path in (d / "no header.gcode", d / "broken.gcode.3mf", d / "late.gcode", d / "gone.gcode", None):
+            with self.subTest(str(path)):
+                self.assertEqual(self.layers(path), "")
 
     def test_moonraker_unreachable_prints_nothing_and_exits_0(self):
         self.assertEqual(run_eta(100, "http://127.0.0.1:9"), "")

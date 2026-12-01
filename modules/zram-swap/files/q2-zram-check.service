@@ -1,0 +1,16 @@
+[Unit]
+Description=QIDI Q2 - check the memory limits of the AI service and the zram swap (one line in the journal per problem)
+After=q2-zram.service algo_app.service
+
+[Service]
+# Not "oneshot": nothing may wait for this check (it waits up to a minute for the AI service itself).
+# RemainAfterExit keeps the unit "active" afterwards, so the installer does not start it again on every update.
+Type=simple
+RemainAfterExit=yes
+ExecStart=/bin/sh /usr/local/lib/q2-zram/q2_zram_check.sh
+Nice=10
+# hard stop in case anything hangs; the script itself needs at most about 2 minutes
+RuntimeMaxSec=240
+
+[Install]
+WantedBy=multi-user.target

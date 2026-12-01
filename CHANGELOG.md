@@ -1,6 +1,29 @@
 # Changelog
 
 ## Unreleased
+- New module `zram-swap` (on by default, harmless on the stock kernel): **memory setup of the tweaked "v6" kernel, now automatic.**
+  At every start it sets up one swap device in compressed RAM (320 MB, lz4, RAM use capped at 150 MB, priority 100; nothing is
+  written to the eMMC, started twice it changes nothing) and adds `MemoryHigh=240M` for the AI service (QIDI's 200M would
+  throttle it once the kernel has a memory controller; `MemoryMax` stays). A second service then **checks**, after the AI service
+  is up, that the limit is really 240M, that the `oom_score_adj` of `algo_app` is what `algo-app-oom-priority` sets, and that
+  zram0 is swap with the configured size, RAM cap and priority: what is safe to fix (the limit of the running service, the
+  `oom_score_adj` of the running process, a missing swap, the RAM cap) it fixes, one line per problem goes to the journal
+  (`journalctl -t q2-zram`) and into `/run/q2-zram.status`; no line means all in place. It never stops, restarts or kills
+  anything. Based on the module of the 03.02 project (same author); size 320 MB / 150 MB because a 192 MB zram was full in a
+  print on 1.12.2026. **Tested on a PC only** (scripts run on a fake `/sys`, `/proc` and `/run` with stand-ins for
+  `systemctl`, `mkswap` and the like); not yet installed or seen on a printer.
+- `phone-notifications`: **"Print started" now arrives as soon as the printer takes the print file**, so you know at once
+  that the print was accepted. Before, the notification macro sent it only at the first layer or after two minutes of
+  printing, and it cannot run at all while the start sequence (heating, bed levelling) holds the G-code queue: on
+  01.12.2026 the file was started at 16:45:33 and the message came at about 16:52:40. A new small Klipper part
+  (`q2_print_start.py`, read only) watches the print state and starts the sender in the background, without waiting for it.
+  The message says the file name, the layer count (read from the start of the file, because the printer learns it only later;
+  left out when the file does not say it) and the slicer's estimate from Moonraker with the earliest finish time:
+  "estimated 55 min + preparing, done after 18:45" (left out without an estimate). One start message per print:
+  none after a pause, and none when a print goes on after a power cut. A print cancelled during the plate check or the start
+  sequence now gets its "Print cancelled" message ("stopped before the first layer"); before, such a print could end without
+  any message. A print that has ended is also reported when the next file is already being unpacked. The 25/50/75 %
+  messages are unchanged. **Tested on a PC only, not on the printer yet.**
 - New module `drying-lower-no-rehome` (on by default): **"Lower the bed" of the filament drying no longer homes again when
   the printer is already homed** (screen and Fluidd call the same QIDI macro). With all axes homed the bed goes down to
   Z200 first and the head then to the rear; with any axis not homed QIDI's homing runs as before. Tried on the author's printer on 01.12.2026: after `G28`, *Lower the

@@ -72,6 +72,7 @@ class NotifyMacroTests(unittest.TestCase):
             "display_status": {"progress": 0.0},
             "save_variables": {"variables": {"qdc_ai_error_code": ""}},
             "filament_switch_sensor filament_switch_sensor": {"filament_detected": True},
+            "q2_print_start": {"job": 0, "name": ""},
         }
         self.sent = []   # decoded tsv field lists, one per RUN_SHELL_COMMAND
         self.all_gcode = []
@@ -175,10 +176,11 @@ class NotifyMacroTests(unittest.TestCase):
         self.assertFalse([l for l in self.all_gcode if "LIGHT_OFF" in l])
 
     def test_light_is_not_touched_by_other_messages(self):
-        self.printing(1, 0.0, 60)
+        self.begin(1, 0.0, 60)
         self.run_tick()
         self.printer["print_stats"].update(state="complete", print_duration=3600)
         self.run_tick()
+        self.assertEqual([f[0] for f in self.sent], ["Print finished"])
         self.assertNotIn("SET_PIN PIN=caselight VALUE=1", self.all_gcode)
 
     def test_pause_sent_once_and_again_after_resume(self):
@@ -254,35 +256,127 @@ class NotifyMacroTests(unittest.TestCase):
             if line.startswith("RUN_SHELL_COMMAND"):
                 self.assertFalse(re.search(r"[#;*]", line), line)   # Klipper would cut the line there
 
-    # ---- start, 25/50/75 %, end ----
+    # ---- 25/50/75 %, end ----
+    # "Print started" is sent by q2_print_start.py the moment the printer takes the file (the tick may wait minutes behind
+    # PRINT_START); the tick only follows the print that object reports.
+    def accept(self, name="hdd500.gcode"):
+        """The printer takes a new print file: what q2_print_start.py then reports."""
+        self.printer["q2_print_start"] = {"job": self.printer["q2_print_start"]["job"] + 1, "name": name}
+
     def printing(self, layer, progress, duration):
         self.printer["print_stats"].update(state="printing", print_duration=duration,
                                            info={"current_layer": layer, "total_layer": 100})
         self.printer["display_status"]["progress"] = progress
 
-    def test_start_sent_once_at_first_layer(self):
-        self.printing(0, 0.0, 30)             # heating: layer 0
+    def begin(self, layer, progress, duration):
+        self.accept()
+        self.printing(layer, progress, duration)
+
+    def test_the_tick_never_sends_a_start_message(self):
+        self.begin(0, 0.0, 0)                # heating
         self.run_tick()
-        self.assertEqual(self.sent, [])
         self.printing(1, 0.0, 60)
         self.run_tick()
+        self.printing(0, 0.03, 130)
+        self.run_tick()
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.state["started"], 1)
+
+    def test_a_new_print_is_followed_from_the_first_tick_on(self):
+        self.begin(0, 0.0, 0)
+        self.run_tick()
+        self.assertEqual((self.state["started"], self.state["job"], self.state["last_name"]), (1, 1, "hdd500.gcode"))
+        self.assertEqual(self.all_gcode.count("SAVE_VARIABLE VARIABLE=q2_notify_printing VALUE=1"), 1)
+        self.run_tick()
+        self.assertEqual(self.all_gcode.count("SAVE_VARIABLE VARIABLE=q2_notify_printing VALUE=1"), 1)
+
+    def test_cancelled_during_the_plate_check_says_so(self):
+        for end in ("cancelled", "standby"):
+            with self.subTest(end):
+                self.setUp()
+                self.begin(0, 0.0, 0)
+                self.printer["print_stats"]["info"] = {"current_layer": None, "total_layer": None}
+                self.run_tick()
+                if end == "standby":
+                    self.printer["print_stats"].update(**self.END_WIPED)
+                else:
+                    self.printer["print_stats"]["state"] = end
+                self.run_tick()
+                self.run_tick()
+                self.assertEqual(len(self.sent), 1)
+                if end == "standby":
+                    self.assertEqual(self.sent[0][:2], ["@@END@@", "hdd500.gcode||hdd500.gcode\\nstopped before the first layer"])
+                else:
+                    self.assertEqual(self.sent[0][:2], ["Print cancelled", "hdd500.gcode\\nstopped before the first layer"])
+
+    def test_cancelled_before_the_tick_ever_saw_the_print(self):
+        # PRINT_START held the G-code queue the whole time: the first tick after the cancel sees only the ended print
+        for end in ("cancelled", "standby"):
+            with self.subTest(end):
+                self.setUp()
+                self.accept("test tube.gcode")
+                self.printer["print_stats"].update(**self.END_WIPED)
+                self.printer["print_stats"]["state"] = end
+                self.run_tick()
+                self.run_tick()
+                self.assertEqual(len(self.sent), 1)
+                self.assertEqual(self.sent[0][0], "@@END@@" if end == "standby" else "Print cancelled")
+                self.assertTrue(self.sent[0][1].endswith("test tube.gcode\\nstopped before the first layer"), self.sent[0][1])
+                self.assertEqual((self.state["started"], self.state["job"]), (0, 1))
+                flags = [l for l in self.all_gcode if "q2_notify_printing" in l]
+                self.assertEqual(flags, ["SAVE_VARIABLE VARIABLE=q2_notify_printing VALUE=1",
+                                         "SAVE_VARIABLE VARIABLE=q2_notify_printing VALUE=0"])
+
+    def test_the_end_is_still_reported_while_the_next_file_is_being_unpacked(self):
+        # cancelled and sent again from the slicer at once: the printer unpacks the new .3mf when the tick looks
+        self.begin(0, 0.0, 0)
+        self.run_tick()
+        self.printer["print_stats"].update(**self.END_WIPED)
+        self.printer["print_stats"]["state"] = "extracting"
+        self.run_tick()
+        self.assertEqual([f[:2] for f in self.sent], [["@@END@@", "hdd500.gcode||hdd500.gcode\\nstopped before the first layer"]])
         self.run_tick()
         self.assertEqual(len(self.sent), 1)
-        self.assertEqual(self.sent[0][0], "Print started")
-        self.assertEqual(self.sent[0][1], "hdd500.gcode\\n100 layers\\n@@EST:60@@")   # the sender expands the token to the estimate
 
-    def test_start_without_layer_info_after_two_minutes(self):
-        self.printing(0, 0.0, 60)               # a file from a slicer that sends no layer numbers
+    def test_nothing_of_an_earlier_print_leaks_into_the_next_one(self):
+        self.state.update(started=1, job=0, next=75, tl_on=1, paused_sent=1, ai_pause=1, last_name="old.gcode",
+                          last_at="at layer 90/100", last_el=5000, last_fu=900)
+        self.accept("new.gcode")
+        self.printer["print_stats"].update(**self.END_WIPED)
         self.run_tick()
-        self.assertEqual(self.sent, [])
+        self.assertEqual(self.sent, [["@@END@@", "new.gcode||new.gcode\\nstopped before the first layer", "3",
+                                      "", "", "", "", "", ""]])
+        self.assertEqual((self.state["paused_sent"], self.state["ai_pause"]), (0, 0))
+
+    def test_a_new_print_paused_at_once_is_announced_although_an_old_pause_was_never_closed(self):
+        self.state.update(started=1, paused_sent=1)
+        self.accept()
+        self.ai_alarm("foreign")
+        self.pause()
+        self.run_tick()
+        self.assertEqual([f[0] for f in self.sent], ["Print paused: AI foreign object"])
+        self.assertEqual((self.state["paused_sent"], self.state["ai_pause"], self.state["started"]), (1, 1, 1))
+
+    def test_milestones_are_set_up_at_the_first_layer(self):
+        self.begin(0, 1.0, 0)                  # a leftover progress value during heating must not skip the milestones
+        self.run_tick()
+        self.printing(1, 0.0, 60)
+        self.run_tick()
+        self.assertEqual(self.state["next"], 25)
+        self.printing(30, 0.26, 900)
+        self.run_tick()
+        self.assertEqual([f[0] for f in self.sent], ["Print 25%"])
+
+    def test_milestones_without_layer_info_after_two_minutes(self):
+        self.begin(0, 0.0, 60)                 # a file from a slicer that sends no layer numbers
+        self.run_tick()
+        self.assertEqual(self.state["next"], 0)
         self.printing(0, 0.03, 130)
-        self.printer["print_stats"]["info"]["total_layer"] = 0
         self.run_tick()
-        self.assertEqual([f[0] for f in self.sent], ["Print started"])
-        self.assertEqual(self.sent[0][1], "hdd500.gcode\\n@@EST:130@@")
+        self.assertEqual(self.state["next"], 25)
 
     def test_milestones_25_50_75_once_each(self):
-        self.printing(1, 0.0, 60)
+        self.begin(1, 0.0, 60)
         self.run_tick()
         for progress, expected in ((0.10, None), (0.25, "Print 25%"), (0.26, None), (0.50, "Print 50%"),
                                    (0.75, "Print 75%"), (0.80, None), (0.99, None)):
@@ -294,13 +388,14 @@ class NotifyMacroTests(unittest.TestCase):
             self.assertEqual(got, [expected] if expected else [], (progress, got))
 
     def test_milestones_already_passed_are_not_resent(self):
-        self.printing(60, 0.60, 2400)          # first tick after a Klipper restart: 60 % already done
+        self.begin(60, 0.60, 2400)             # going on after a power cut: 60 % already done
         self.run_tick()
-        self.assertEqual([f[0] for f in self.sent], ["Print started"])
+        self.run_tick()
+        self.assertEqual(self.sent, [])
         self.assertEqual(self.state["next"], 75)
 
     def test_eta_matches_printer_screen(self):
-        self.printing(1, 0.0, 60)
+        self.begin(1, 0.0, 60)
         self.run_tick()
         self.printing(50, 0.57, 2434)           # screen: -30m on a 1h1m print
         self.state["next"] = 50
@@ -310,7 +405,7 @@ class NotifyMacroTests(unittest.TestCase):
         self.assertEqual(message, "hdd500.gcode\\nelapsed 40 min, 30 min left, done at @@+1836@@")
 
     def test_eta_up_to_50_percent_asks_for_the_slicer_estimate(self):
-        self.printing(1, 0.0, 60)
+        self.begin(1, 0.0, 60)
         self.run_tick()
         self.printing(20, 0.25, 900)            # screen up to 50 %: slicer estimate minus print time; fallback = extrapolation
         self.run_tick()
@@ -318,14 +413,14 @@ class NotifyMacroTests(unittest.TestCase):
         self.assertEqual(self.sent[-1][1], "hdd500.gcode\\nelapsed 15 min, @@ETA:900:2700@@")
 
     def test_time_format_over_an_hour(self):
-        self.printing(1, 0.0, 60)
+        self.begin(1, 0.0, 60)
         self.run_tick()
         self.printing(70, 0.75, 11000)          # 3 h 03 min elapsed, a third of that left = 1 h 01 min (above 50 %: extrapolated)
         self.run_tick()
         self.assertEqual(self.sent[-1][1], "hdd500.gcode\\nelapsed 3h 03m, 1h 01m left, done at @@+3666@@")
 
     def test_finished_message_asks_for_the_filament_weight(self):
-        self.printing(1, 0.0, 60)
+        self.begin(1, 0.0, 60)
         self.run_tick()
         self.printer["print_stats"].update(state="complete", print_duration=3600, filament_used=12345.6)
         self.run_tick()
@@ -333,16 +428,15 @@ class NotifyMacroTests(unittest.TestCase):
         self.assertEqual(self.sent[-1][1], "hdd500.gcode\\nprinted in 1h 00m, filament @@FIL:12345@@")
 
     def test_finished_message_without_filament_info_is_unchanged(self):
-        self.printing(1, 0.0, 60)
+        self.begin(1, 0.0, 60)
         self.run_tick()
         self.printer["print_stats"].update(state="complete", print_duration=3600)
         self.run_tick()
         self.assertEqual(self.sent[-1][1], "hdd500.gcode\\nprinted in 1h 00m")
 
-    def test_start_and_milestones_have_the_photo_button(self):
-        self.printing(1, 0.0, 60)
+    def test_milestones_have_the_photo_button(self):
+        self.begin(1, 0.0, 60)
         self.run_tick()
-        self.assertEqual(self.sent[-1][6:9], ["Get a photo=photo", "", ""])
         self.printing(20, 0.25, 900)
         self.run_tick()
         self.assertEqual(self.sent[-1][0], "Print 25%")
@@ -352,14 +446,14 @@ class NotifyMacroTests(unittest.TestCase):
         for end, title in (("complete", "Print finished"), ("cancelled", "Print cancelled")):
             with self.subTest(end):
                 self.setUp()
-                self.printing(1, 0.0, 60)
+                self.begin(1, 0.0, 60)
                 self.run_tick()
                 self.printer["print_stats"].update(state=end, print_duration=3600)
                 self.run_tick()
                 self.run_tick()
-                self.assertEqual([f[0] for f in self.sent], ["Print started", title])
+                self.assertEqual([f[0] for f in self.sent], [title])
                 self.assertEqual(self.sent[-1][6:9], [""] * 3)       # no buttons (the timelapse button comes in Task 5)
-                self.assertEqual((self.state["started"], self.state["next"]), (0, 25))
+                self.assertEqual(self.state["started"], 0)
 
     def test_nothing_is_sent_for_a_print_that_never_started(self):
         for end in ("complete", "cancelled", "standby", "error"):
@@ -367,9 +461,9 @@ class NotifyMacroTests(unittest.TestCase):
             self.run_tick()
         self.assertEqual(self.sent, [])
 
-    def test_timelapse_flag_is_remembered_at_start(self):
+    def test_timelapse_flag_is_remembered_at_the_first_layer(self):
         self.printer["gcode_macro TIMELAPSE_TAKE_FRAME"] = {"enable": True}
-        self.printing(1, 0.0, 60)
+        self.begin(1, 0.0, 60)
         self.run_tick()
         self.assertEqual(self.state["tl_on"], 1)
 
@@ -387,8 +481,16 @@ class NotifyMacroTests(unittest.TestCase):
         self.run_tick()
         self.assertEqual(self.sent, [])
 
+    def test_a_print_taken_before_the_first_tick_after_a_restart_keeps_its_flag(self):
+        self.printer["save_variables"]["variables"]["q2_notify_printing"] = 1
+        self.begin(0, 0.0, 0)
+        self.run_tick()
+        flags = [l for l in self.all_gcode if "q2_notify_printing" in l]
+        self.assertEqual(flags[-1], "SAVE_VARIABLE VARIABLE=q2_notify_printing VALUE=1")
+        self.assertEqual(self.sent, [])
+
     def test_print_flag_is_saved_at_start_and_cleared_at_the_end(self):
-        self.printing(1, 0.0, 60)
+        self.begin(1, 0.0, 60)
         self.run_tick()
         self.assertIn("SAVE_VARIABLE VARIABLE=q2_notify_printing VALUE=1", self.all_gcode)
         self.printer["print_stats"].update(state="complete", print_duration=3600)
@@ -419,16 +521,13 @@ class NotifyMacroTests(unittest.TestCase):
         self.run_tick()                                                      # pause
         self.printing(30, 0.26, 1200)
         self.run_tick()                                                      # 25 %
-        self.state.update(started=0)
-        self.printing(1, 0.0, 60)
-        self.run_tick()                                                      # start
         self.printer["print_stats"].update(state="complete", print_duration=3000)
         self.state.update(started=1, tl_on=1)
         self.run_tick()                                                      # finished
         self.state.update(started=1)
         self.printer["print_stats"].update(state="cancelled", print_duration=600)
         self.run_tick()                                                      # cancelled
-        self.assertGreaterEqual(len(self.sent), 5)
+        self.assertGreaterEqual(len(self.sent), 4)
         for f in self.sent:
             self.assertEqual(f[3], "", f)
 
@@ -470,27 +569,27 @@ class NotifyMacroTests(unittest.TestCase):
                      info={"current_layer": None, "total_layer": None})
 
     def test_standby_after_a_print_is_decided_by_the_sender_from_the_history(self):
-        self.printing(98, 0.98, 3600)
+        self.begin(98, 0.98, 3600)
         self.printer["print_stats"].update(filament_used=12345.6)
-        self.run_tick()                                                      # start (remembers the numbers)
+        self.run_tick()                                                      # remembers the numbers
         self.printer["print_stats"].update(**self.END_WIPED)
         self.run_tick()
         self.assertEqual(self.sent[-1], ["@@END@@",
                                          "hdd500.gcode\\nprinted in 1h 00m, filament @@FIL:12345@@||hdd500.gcode\\nstopped at layer 98/100 after 1h 00m",
                                          "3", "", "", "", "", "", ""])
-        self.assertEqual((self.state["started"], self.state["next"]), (0, 25))
+        self.assertEqual((self.state["started"], self.state["next"]), (0, 0))
         self.assertIn("SAVE_VARIABLE VARIABLE=q2_notify_printing VALUE=0", self.all_gcode)
 
     def test_standby_end_keeps_the_timelapse_button_with_the_remembered_file_name(self):
         self.printer["gcode_macro TIMELAPSE_TAKE_FRAME"] = {"enable": True}
-        self.printing(5, 0.05, 300)
+        self.begin(5, 0.05, 300)
         self.run_tick()
         self.printer["print_stats"].update(**self.END_WIPED)
         self.run_tick()
         self.assertEqual(self.sent[-1][6], "Get a timelapse=video hdd500.gcode")
 
     def test_a_pause_that_ends_in_standby_remembers_the_paused_numbers(self):
-        self.printing(1, 0.0, 60)
+        self.begin(1, 0.0, 60)
         self.run_tick()
         self.pause(print_duration=1500)                                      # layer 12/100
         self.run_tick()
@@ -500,7 +599,7 @@ class NotifyMacroTests(unittest.TestCase):
         self.assertIn("||hdd500.gcode\\nstopped at layer 12/100 after 25 min", self.sent[-1][1])
 
     def test_a_wiped_complete_state_also_uses_the_remembered_numbers(self):
-        self.printing(99, 0.99, 7200)
+        self.begin(99, 0.99, 7200)
         self.run_tick()
         self.printer["print_stats"].update(state="complete", filename="", print_duration=0.0, info={"current_layer": 0, "total_layer": 0})
         self.run_tick()
@@ -508,7 +607,7 @@ class NotifyMacroTests(unittest.TestCase):
         self.assertEqual(self.sent[-1][1], "hdd500.gcode\\nprinted in 2h 00m")
 
     def test_a_wiped_cancelled_state_also_uses_the_remembered_numbers(self):
-        self.printing(40, 0.4, 1800)
+        self.begin(40, 0.4, 1800)
         self.run_tick()
         self.printer["print_stats"].update(state="cancelled", filename="", print_duration=0.0, info={"current_layer": 0, "total_layer": 0})
         self.run_tick()

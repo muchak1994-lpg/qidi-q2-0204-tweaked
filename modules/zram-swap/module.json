@@ -1,0 +1,44 @@
+{
+ "id": "zram-swap",
+ "order": 138,
+ "title": "Memory: swap in compressed RAM (zram) and a check of the AI service limits, for the tweaked \"v6\" kernel",
+ "files": {
+  "/usr/local/lib/q2-zram/q2_zram.sh": {
+   "source": "files/q2_zram.sh"
+  },
+  "/usr/local/lib/q2-zram/q2_zram_check.sh": {
+   "source": "files/q2_zram_check.sh"
+  },
+  "/etc/systemd/system/q2-zram.service": {
+   "source": "files/q2-zram.service"
+  },
+  "/etc/systemd/system/q2-zram-check.service": {
+   "source": "files/q2-zram-check.service"
+  },
+  "/etc/systemd/system/algo_app.service.d/q2-algo-memory.conf": {
+   "source": "files/q2-algo-memory.conf"
+  }
+ },
+ "actions": [
+  [
+   "systemctl",
+   "daemon-reload"
+  ],
+  [
+   "systemctl",
+   "enable",
+   "--now",
+   "q2-zram.service"
+  ],
+  [
+   "systemctl",
+   "enable",
+   "--now",
+   "q2-zram-check.service"
+  ]
+ ],
+ "note": "On by default (--skip zram-swap leaves it out). Harmless on the stock kernel: with no /sys/block/zram0 and no memory controller both services find nothing to do and exit. It is meant for the tweaked kernel (CONFIG_SWAP + CONFIG_ZRAM + memory cgroup), which the printer starts from the recovery partition. AT EVERY START (before the AI service, Klipper and Moonraker, bounded to 30 s, a failure never holds them back): one swap device in RAM, 320 MB (compressed with lz4, the RAM it uses capped at 150 MB, typically about 3x less than the data it holds), priority 100 so it is used before anything else, page-cluster 0. Nothing is written to the eMMC. Started twice, or with zram already active, it changes nothing. Why this size: a test print on 1.12.2026 filled a 192 MB zram completely (RAM used by zram 88 of 96 MB) while the free memory never went below 130 MB. THE CHECK (q2-zram-check.service, runs after the AI service is up, waits for it at most a minute and never blocks anything): (1) MemoryHigh of algo_app must be 240M. QIDI's 200M does nothing on the stock kernel, but with the memory controller it would throttle the service (it sits at 194-217 MB in a print); this module adds a drop-in with 240M and the check corrects the running service with 'systemctl set-property --runtime' when the value is different. MemoryMax (250M, QIDI's) is only reported when changed, never touched. (2) the oom_score_adj of the running algo_app must be the value of the module algo-app-oom-priority (read from its drop-in; without that module nothing is checked); a wrong value of the running process is written again. (3) zram0 must be swap with the configured size and priority 100 and RAM cap 150M: not active = started, wrong RAM cap = written; a wrong size or priority is only reported (it would need a swapoff). One line per problem goes to the journal (journalctl -t q2-zram) and into /run/q2-zram.status; no line = all in place. It never stops, restarts or kills anything. Installing restarts the AI service once, so that the new MemoryHigh applies. Uninstall removes the files; swap that is already running stays until the next restart (swapoff of a full zram without free RAM could do harm). TESTED ON A PC ONLY (scripts on a fake /sys and /proc); on a real printer only the earlier hand-made setup (same commands) was seen working.",
+ "restart": [
+  "algo_app"
+ ]
+}
