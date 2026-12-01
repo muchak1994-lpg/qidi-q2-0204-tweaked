@@ -73,6 +73,8 @@ class Machine:
         self.broken = set()                                           # names of methods that fail like a bug in our code or in the fork
         self.current = dict(CONFIGURED)                               # motor current of X and Y
         self.absolute = True                                          # G90 / G91
+        self.z_steps = {"stepper_z": 1000, "stepper_z1": 2000}       # microsteps really driven (6400 per mm on the printer)
+        self.z_queued = 0.0                                           # millimetres asked for, not yet driven
 
     def get_status(self, eventtime):
         if self.report is None:
@@ -109,14 +111,28 @@ class Machine:
         for k, value in enumerate(coord):
             if value is not None:
                 self.pos[k] = value
+        self.drive_z(self.pos[2] - before)
         self.rig.events.append(("z_move", (before, self.pos[2], speed), self.rig.t))
         self.rig.spend(self.rig.durations.get("z", 0.0))
 
     def wait_moves(self):
-        pass
+        queued, self.z_queued = self.z_queued, 0.0       # a Z move still in the queue reaches the motors only now
+        if queued:
+            self.drive_z(queued)
 
     def get_kinematics(self):
-        return types.SimpleNamespace(get_status=lambda eventtime: {"homed_axes": self.homed}, note_z_not_homed=self.note_z_not_homed)
+        return types.SimpleNamespace(get_status=lambda eventtime: {"homed_axes": self.homed}, note_z_not_homed=self.note_z_not_homed,
+                                     get_steppers=self.get_steppers)
+
+    def drive_z(self, millimetres):
+        for name in self.z_steps:
+            self.z_steps[name] += int(round(millimetres * 6400))
+
+    def get_steppers(self):
+        self.fail_if_broken("get_steppers")
+        def stepper(name):
+            return types.SimpleNamespace(get_name=lambda: name, get_mcu_position=lambda: self.z_steps.get(name, 77))
+        return [stepper(name) for name in ["stepper_x", "stepper_y"] + list(self.z_steps)]
 
     def note_z_not_homed(self):
         self.fail_if_broken("note_z_not_homed")
@@ -413,6 +429,97 @@ class SettleTests(unittest.TestCase):
 
 
 UNAVAILABLE = "PEI foreign object check: unavailable; continuing without popup."
+KEPT = ("PEI foreign object check: the bed was already lowered 5 mm for an earlier check and has not moved since; "
+        "it is not lowered again.")
+
+
+class LowerOnlyOnceTests(unittest.TestCase):
+    """01.12.2026: every cancelled start with an unknown bed height lowered the bed by another 5 mm. It is lowered once; again
+    only when the Z motors have really driven since (or Klipper was restarted)."""
+
+    def second_start(self, between=None, first=None):
+        rig = Rig(positives=[], homed="", position=(0.0, 0.0, 0.0))
+        if first:
+            first(rig)
+        m = rig.build()
+        try:
+            m.m4050()
+        except GcodeError:
+            self.assertTrue(rig.machine.z_move_fails)
+        rig.machine.broken.clear()
+        rig.machine.z_move_fails = False
+        if between:
+            between(rig)
+        rig.machine.homed = ""                                       # the motors were switched off again
+        rig.sd.current_file, rig.sd.has_run_m4050 = object(), False
+        del rig.events[:]
+        del rig.messages[:]
+        rig.ai_at, rig.t = None, rig.t + 60.0
+        m._foreign_preflight = None
+        m.m4050()
+        return rig
+
+    def lifts(self, rig):
+        return [e for e in rig.events if e[0] == "z_move"]
+
+    def test_an_untouched_bed_is_not_lowered_a_second_time(self):
+        rig = self.second_start()
+        self.assertEqual([e for e in rig.events if e[0] in ("set_position", "z_move", "z_forgotten")], [])
+        self.assertIn(KEPT, rig.messages)
+        self.assertIn(NOTHING, rig.messages)                         # the check itself runs as before
+        self.assertEqual(rig.machine.homed, "xy")                    # the bed height stays unknown
+
+    def test_x_and_y_are_still_homed_and_the_head_parked(self):
+        rig = self.second_start()
+        self.assertEqual([e[1] for e in rig.events if e[0] == "gcode"], ["G28 X Y", PARK])
+
+    def test_a_bed_that_has_moved_since_is_lowered_again(self):
+        for millimetres in (0.1, -0.1, 40.0, -150.0):
+            rig = self.second_start(between=lambda r: r.machine.drive_z(millimetres))
+            self.assertEqual(len(self.lifts(rig)), 1, millimetres)
+            self.assertNotIn(KEPT, rig.messages)
+
+    def test_a_move_still_in_the_queue_is_waited_for_before_the_counters_are_read(self):
+        rig = self.second_start(between=lambda r: setattr(r.machine, "z_queued", -40.0))
+        self.assertEqual(len(self.lifts(rig)), 1)
+        self.assertNotIn(KEPT, rig.messages)
+
+    def test_a_rounding_microstep_is_not_a_move(self):
+        rig = self.second_start(between=lambda r: r.machine.z_steps.update(stepper_z=r.machine.z_steps["stepper_z"] + 2))
+        self.assertEqual(self.lifts(rig), [])
+
+    def test_one_motor_that_moved_is_enough(self):
+        rig = self.second_start(between=lambda r: r.machine.z_steps.update(stepper_z1=r.machine.z_steps["stepper_z1"] - 640))
+        self.assertEqual(len(self.lifts(rig)), 1)
+
+    def test_a_drop_that_failed_is_not_remembered(self):
+        def fail(r):
+            r.machine.z_move_fails = True
+        rig = self.second_start(first=fail)
+        self.assertEqual(len(self.lifts(rig)), 1)
+
+    def test_without_step_counters_it_is_lowered_every_time(self):
+        def broken(r):
+            r.machine.broken.add("get_steppers")
+        rig = self.second_start(first=broken, between=broken)
+        self.assertEqual(len(self.lifts(rig)), 1)
+        rig = self.second_start(first=lambda r: r.machine.z_steps.clear(), between=lambda r: r.machine.z_steps.clear())
+        self.assertEqual(len(self.lifts(rig)), 1)
+
+    def test_after_a_restart_of_klipper_it_is_lowered_again(self):
+        rig = Rig(positives=[], homed="", position=(0.0, 0.0, 0.0))
+        rig.run()
+        rig.machine.homed = ""
+        rig.sd.current_file, rig.sd.has_run_m4050 = object(), False
+        del rig.events[:]
+        rig.ai_at, rig.t = None, rig.t + 60.0
+        rig.run()                                                    # a new object: Klipper started again
+        self.assertEqual(len(self.lifts(rig)), 1)
+
+    def test_a_known_height_is_handled_as_before(self):
+        rig = Rig(positives=[], homed="xyz", position=(100.0, 100.0, 20.0))
+        rig.run()
+        self.assertEqual([e[1] for e in rig.events if e[0] == "z_move"], [(20.0, 50.0, 10.0)])
 
 
 class SlowAiTests(unittest.TestCase):
