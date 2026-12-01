@@ -16,7 +16,7 @@ import build  # noqa: E402
 import install  # noqa: E402
 
 REAL = build.load_modules()
-OPTIONAL = [m["id"] for m in REAL if not m.get("default", True)]
+OPTIONAL = [m["id"] for m in REAL if not m.get("default", True) and m["id"] != install.KERNEL_MODULE]
 # The questions are tested with one made-up optional module asked first, however many real ones are optional.
 STAND_IN = {"id": "stand-in-extra", "order": 0, "default": False, "title": "a made-up extra", "files": {}}
 ASKABLE = [STAND_IN["id"]] + OPTIONAL

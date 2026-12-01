@@ -40,6 +40,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build  # noqa: E402
 import firmware  # noqa: E402
+import kernel  # noqa: E402
 import notify_setup  # noqa: E402
 import orca_profiles  # noqa: E402
 import tailscale_setup  # noqa: E402
@@ -540,6 +541,40 @@ class SSHPrinter:
 
 
 # ------------------------------------------------------------------ checks and plan
+MANIFEST = "/home/qidi/update/firmware_manifest.json"
+
+
+def printer_firmware(p):
+    """Firmware version as the printer reports it in its manifest, or None if unknown."""
+    try:
+        data = p.read(MANIFEST)
+    except Exception:
+        return None
+    if not data:
+        return None
+    text = data.decode("utf-8", "replace") if isinstance(data, bytes) else str(data)
+    try:
+        found = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if isinstance(value, str) and "version" in key.lower() and re.fullmatch(r"\d\d\.\d\d\.\d\d\.\d\d", value):
+                        found.append(value)
+                    walk(value)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value)
+
+        walk(json.loads(text))
+        if found:
+            return found[0]
+    except ValueError:
+        pass
+    match = re.search(r"\b01\.01\.\d\d\.\d\d\b", text)
+    return match.group(0) if match else None
+
+
 def check_printer(p, require_idle=True):
     if p.sha("/home/qidi/update/firmware_manifest.json") != firmware.MANIFEST_SHA256:
         raise InstallError("this printer is not on firmware 01.01.02.04 - nothing was changed")
@@ -1198,6 +1233,61 @@ def do_install(p, selected, changes, host, backups=BACKUPS, actions=None, resume
     return backup
 
 
+# ------------------------------------------------------------------ memory limits check (zram-swap)
+LIMITS_COMMAND = (
+    "echo Z=$(test -e /sys/block/zram0 && echo 1 || echo 0); "
+    "echo SW=$(grep -c '^/dev/zram0 ' /proc/swaps); "
+    "echo H=$(systemctl show algo_app -p MemoryHigh --value); "
+    "echo S=$(cat /run/q2-zram.status 2>/dev/null | tr '\n' '|')")
+
+
+# The printer's own check ran when its service was enabled, which can be before the installer's last restart of the AI
+# service: its file may describe the old process. So it is started again, from a deleted file, before it is read.
+LIMITS_RERUN = "rm -f /run/q2-zram.status; systemctl restart q2-zram-check.service"
+
+
+def limits_check(p, selected, wait=60, sleep=time.sleep):
+    """After the install: are the memory limits really in place? Reads what the printer's own check
+    (q2-zram-check, /run/q2-zram.status) found and whether zram is swapping. Read only; any problem here
+    is reported and never fails the install. Returns ok / problem / skipped / pending / error / None."""
+    if not any(m["id"] == "zram-swap" for m in selected):
+        return None
+    try:
+        p._run(LIMITS_RERUN, sudo=True, check=False)
+        info = {}
+        for _ in range(max(1, wait // 3)):
+            data = p._run(LIMITS_COMMAND, sudo=True, check=False)
+            info = dict(line.split("=", 1) for line in (data or b"").decode("utf-8", "replace").splitlines()
+                        if "=" in line)
+            if info.get("Z") == "0" or info.get("S"):
+                break  # no zram on this kernel, or the check has written its result
+            sleep(3)
+        if info.get("Z") != "1":
+            print("Memory limits: not checked (this is the factory kernel: it has no zram and the AI service "
+                  "limit is QIDI's own).")
+            return "skipped"
+        status = [l for l in info.get("S", "").split("|") if l.strip()]
+        if not status:
+            print("Memory limits: the printer's check has not finished yet. Look at /run/q2-zram.status in a minute.")
+            return "pending"
+        problems = [l for l in status[1:]] if len(status) > 1 else []
+        if info.get("SW") != "1":
+            problems.append("zram swap is not active")
+        if "all in place" in status[0] and not problems:
+            high = info.get("H", "")
+            mb = " (AI service limit %d MB)" % (int(high) // 1048576) if high.isdigit() else ""
+            print("Memory limits: all in place - zram swap active%s." % mb)
+            return "ok"
+        print("Memory limits: PROBLEM - the printer reports:")
+        for line in problems or status:
+            print("  " + line)
+        print("  The installer itself changed nothing. Details: /run/q2-zram.status on the printer.")
+        return "problem"
+    except Exception as exc:  # a check, never a reason to fail the install
+        print("Memory limits could not be checked:", str(exc).splitlines()[0] if str(exc) else exc)
+        return "error"
+
+
 # ------------------------------------------------------------------ toolhead check (thr-accel-check)
 THR_FILES = ("bootloader.bin", "application.bin", "report.json")
 THR_SAVE_DIR = "/home/qidi/printer_data/config/q2_thr_backup"
@@ -1550,6 +1640,22 @@ def _ask_yes_no(question):
         return False
 
 
+KERNEL_MODULE = "kernel-v6"
+
+
+def kernel_step(p, mode, image, interactive):
+    """The optional kernel step (tools/kernel.py: recovery partition + start flag). Not part of the optional-module loop:
+    it writes partitions, so it asks its own questions. A problem here is a message, never a failed install."""
+    if mode == "ask" and not interactive:
+        mode = "no"  # no one to ask (scripted run)
+    if mode == "no":
+        return
+    try:
+        kernel.offer(p, mode, image=image)
+    except Exception as exc:  # kernel.offer does not raise; this is the second guard
+        print("Kernel step skipped:", str(exc).splitlines()[0] if str(exc) else exc)
+
+
 def optional_modules(selected, args, interactive, ask, round_fn, notify_fn, notify_wanted=None):
     """After the main install: every optional module (marked "default": false) that is not installed yet is offered one by
     one - question, then yes = installed right away, no = next question. Without a window to ask in (a scripted run) none is
@@ -1559,8 +1665,8 @@ def optional_modules(selected, args, interactive, ask, round_fn, notify_fn, noti
     chosen = {m["id"] for m in selected if not m.get("default", True)}
     for m in build.load_modules():
         mid = m["id"]
-        if m.get("default", True) or mid in args.skip or mid in chosen:
-            continue
+        if m.get("default", True) or mid in args.skip or mid in chosen or mid == KERNEL_MODULE:
+            continue  # the kernel has its own step (kernel_step), with its own questions
         if mid == "phone-notifications":
             mode = args.notify if (args.notify != "ask" or interactive) else "no"
             if not notify_wanted(mode):
@@ -1631,6 +1737,10 @@ def main(argv=None):
                     help="install: check the toolhead accelerometer bug, read only (ask = ask in the window)")
     ap.add_argument("--notify", choices=("ask", "yes", "no"), default="ask",
                     help="install: optional phone notifications through ntfy (ask = ask in the window)")
+    ap.add_argument("--kernel", choices=("ask", "yes", "no"), default="ask",
+                    help="install: optional tweaked kernel v6 (recovery partition + start flag; you supply the image; "
+                         "ask = ask in the window, never in a scripted run)")
+    ap.add_argument("--kernel-image", help="the kernel image file for --kernel (boot_v6.img; its SHA-256 is checked)")
     ap.add_argument("--orca", choices=("ask", "yes", "no"), default="ask",
                     help="install: add the project's OrcaSlicer profiles on this computer (ask = ask in the window)")
     ap.add_argument("--rehash", action="store_true",
@@ -1697,6 +1807,8 @@ def main(argv=None):
                 toolhead_offer(p, mode)
             except Exception as exc:  # a check, never a reason to fail the install
                 print("Toolhead check skipped:", str(exc).splitlines()[0] if str(exc) else exc)
+        limits_check(p, selected)
+        kernel_step(p, args.kernel, args.kernel_image, sys.stdin.isatty())
         mode = args.tailscale
         if mode == "ask" and not sys.stdin.isatty():
             mode = "no"  # no one to ask (scripted run)

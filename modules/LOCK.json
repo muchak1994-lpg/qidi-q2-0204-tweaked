@@ -1,6 +1,7 @@
 {
  "/etc/systemd/journald.conf.d/60-qidi-q2-retention.conf": "3d157934a819b5a2ccc6a737cb3d98771d6e47328243d0698c4a09575c93d493",
  "/etc/systemd/system/algo_app.service.d/q2-algo-malloc.conf": "c36f14b0dae9e1bf69733761ed5f582d07e18fde956e36d228fd2ede95d6f742",
+ "/etc/systemd/system/algo_app.service.d/q2-algo-memory.conf": "5fd48b40e459caa250ff626d2264ff0f5b8e1374b1c525aa903f32fab0b00dd4",
  "/etc/systemd/system/algo_app.service.d/q2-algo-oom.conf": "d60ef01e3083929465a4ed9fb5f29c04706e60f0f0f53ff1324d355a5519e7d2",
  "/etc/systemd/system/fix-fluidd-upload-print.service": "ffd585964edb4b269a00703a67cea5e8d623f0a8856da9ac61950f889847cda2",
  "/etc/systemd/system/fix-fluidd-upload-print.timer": "7ddb436b54fa3c8221d102803b570f0cc31ae0ff0be3ef4ecb669d881ae6b813",
@@ -13,6 +14,8 @@
  "/etc/systemd/system/q2-screen-touch.service": "10367862ff675321c6c0ba3c83b963e3bf7adbc52d41ba686c36bebc60d9acab",
  "/etc/systemd/system/q2-screen.service": "9ee288929daeac08a44f667f1f179018a2b61150c36a9cdfd7a52f4aff9fe568",
  "/etc/systemd/system/q2-update-notice.service": "77f11142e47eaf8a7ed61513be818c838e18a2442bbc799707672a7c583dae3c",
+ "/etc/systemd/system/q2-zram-check.service": "c184468be7d727edb8e7cadf48fb685b34fa8427078d9fb3aefbcbe10d54ba6a",
+ "/etc/systemd/system/q2-zram.service": "d4d512c75509dffafef0d229d28a684601f7778cbcf7768b4b54a5c739a5cb83",
  "/etc/systemd/system/qidi-tuning.service.d/q2-calm.conf": "ca9e2c336c1a7579866a1284801a94a4e15d75a566c30ac2d4985fd34ad06237",
  "/home/qidi/QIDI_Client/bin/qidiclient": "f7998541e9baf5ad50e27b7b1bd142a0c3a3227a4f115d34c30562cbe4cd06e3",
  "/home/qidi/fix-fluidd-upload-print.sh": "0ef45fcfb5e2e2aa8e0c4e83d6e3448449a6d527a0a7e59e64be990079dfa5db",
@@ -230,5 +233,7 @@
  "/usr/local/lib/q2-screen/q2_screen.py": "a2fe4b564a7cb54ca30cbb2fc2202493c4d6a26470b7829c0bffc2cf16a6fd92",
  "/usr/local/lib/q2-screen/q2_touch.py": "acc299816bcb415a459a85729f9793e683c1388096778cd46877f4d5df8c8c68",
  "/usr/local/lib/q2-update-notice/VERSION": "b99b4c7cdf236f59bc9f65d963deaecae3b16a7dad87939cacb9057f7664daee",
- "/usr/local/lib/q2-update-notice/q2_update_notice.py": "b04b27693ec241ae3fababe8c3f3e1a9a85c678ef535e52fce0968ccadc247cf"
+ "/usr/local/lib/q2-update-notice/q2_update_notice.py": "b04b27693ec241ae3fababe8c3f3e1a9a85c678ef535e52fce0968ccadc247cf",
+ "/usr/local/lib/q2-zram/q2_zram.sh": "2d182a4920aed117162e950e79f113a004d628c84b230d559363caca1d1bf549",
+ "/usr/local/lib/q2-zram/q2_zram_check.sh": "55686f8b7277016262adcd04e563e348a69247e4004afafcf9e920650125bc3e"
 }

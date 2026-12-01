@@ -1,0 +1,18 @@
+[Unit]
+Description=QIDI Q2 - swap in compressed RAM (zram), only with the tweaked kernel
+After=local-fs.target
+Before=algo_app.service klipper.service moonraker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# root: writes /sys/block/zram0, runs mkswap/swapon. Does nothing when the kernel has no zram.
+# A failure here only marks this unit as failed; it never holds back Klipper, Moonraker or the AI service.
+ExecStart=/bin/sh /usr/local/lib/q2-zram/q2_zram.sh start
+# "-": when the script is already gone (uninstall) the stop is not an error; the swap then stays until the next restart
+ExecStop=-/bin/sh /usr/local/lib/q2-zram/q2_zram.sh stop
+TimeoutStartSec=30
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

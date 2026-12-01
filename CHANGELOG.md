@@ -1,6 +1,19 @@
 # Changelog
 
 ## Unreleased
+- New optional step `--kernel ask|yes|no` (with `--kernel-image FILE`) and tool `tools/kernel.py` (status, backup, flash, set-flag, clear-flag, rollback, restore-recovery, rescue-help): puts the tweaked kernel "v6" on the printer's `recovery` partition and sets a 32-byte start flag in `misc`. You supply the image; its SHA-256 is checked before anything is written, copies of `recovery` and `misc` go to this PC first, everything written is read back, nothing is done while printing or heating, and the way back is `rollback` (SSH) or the Maskrom steps in `rescue-help`. The flag, restarts and a power cut were proven on a live 02.04 printer with an earlier PC script; the tool itself (written by the 03.04 project, wired in here) is tested only against a pretend printer, not yet on a real one. On 03.04 the U-Boot flag reader is NOT confirmed. The card `kernel-v6` has no files and is never offered by the optional-module loop.
+- Installer: after an install that includes `zram-swap`, a read-only check reports whether the memory limits are really in place (zram swap active, AI service limit 240 MB; on the factory kernel it says so and skips). A problem is shown, never fixed by the installer and never a failed install.
+- New module `zram-swap` (on by default, harmless on the stock kernel): **memory setup of the tweaked "v6" kernel, now automatic.**
+  At every start it sets up one swap device in compressed RAM (320 MB, lz4, RAM use capped at 150 MB, priority 100; nothing is
+  written to the eMMC, started twice it changes nothing) and adds `MemoryHigh=240M` for the AI service (QIDI's 200M would
+  throttle it once the kernel has a memory controller; `MemoryMax` stays). A second service then **checks**, after the AI service
+  is up, that the limit is really 240M, that the `oom_score_adj` of `algo_app` is what `algo-app-oom-priority` sets, and that
+  zram0 is swap with the configured size, RAM cap and priority: what is safe to fix (the limit of the running service, the
+  `oom_score_adj` of the running process, a missing swap, the RAM cap) it fixes, one line per problem goes to the journal
+  (`journalctl -t q2-zram`) and into `/run/q2-zram.status`; no line means all in place. It never stops, restarts or kills
+  anything. Based on the module of the 03.02 project (same author); size 320 MB / 150 MB because a 192 MB zram was full in a
+  print on 1.12.2026. **Tested on a PC only** (scripts run on a fake `/sys`, `/proc` and `/run` with stand-ins for
+  `systemctl`, `mkswap` and the like); not yet installed or seen on a printer.
 - New module `drying-lower-no-rehome` (on by default): **"Lower the bed" of the filament drying no longer homes again when
   the printer is already homed** (screen and Fluidd call the same QIDI macro). With all axes homed the bed goes down to
   Z200 first and the head then to the rear; with any axis not homed QIDI's homing runs as before. Tried on the author's printer on 01.12.2026: after `G28`, *Lower the
