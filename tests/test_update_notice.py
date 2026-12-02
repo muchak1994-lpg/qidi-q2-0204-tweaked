@@ -215,6 +215,144 @@ class FromFluiddTest(Case):
         self.assertEqual(self.window(), [])
 
 
+IDENTIFY = ("2026-12-02 10:29:31,061 [websockets.py:_handle_identify()] - Websocket 548081705552 Client Identified - "
+            "Name: QIDI Tech, Version: 1.30.5-ab46ef6, Type: web\n")
+OPENED = ("2026-12-02 10:29:30,996 [websockets.py:open()] - Websocket Opened: ID: 548081705552, Proxied: True, "
+          "User Agent: Mozilla/5.0, Host Name: 100.73.132.37\n")
+
+
+class WindowOnOpenTest(Case):
+    """A window that only appears at the moment of the check is lost when nobody has Fluidd open then. So the window is
+    shown again when somebody opens Fluidd (Moonraker's log says so): at most twice for a release, never within
+    MIN_GAP of the last one; after that only the red console line remains."""
+
+    def setUp(self):
+        super().setUp()
+        self.log = self.dir / "moonraker.log"
+        self.log.write_text("old line\n" + IDENTIFY, encoding="utf-8")  # an old visit: must not count
+        self.fake.release = bundle("1.4.0")
+        self.fake.objects = ["print_stats", "gcode_macro TWEAKED_UPDATE"]
+        self.wall = [1000.0]
+        self.n = self.m.Notice(self.fake.release_url, self.fake.moonraker, self.dir, moonraker_log=self.log,
+                               wall=lambda: self.wall[0])
+        self.assertEqual(self.due(self.n), "announced")
+        self.fake.scripts.clear()
+
+    def visit(self, seconds_later=0, line=IDENTIFY):
+        self.wall[0] += seconds_later
+        with open(self.log, "a", encoding="utf-8") as f:
+            f.write(line)
+
+    def watch(self, now=0):
+        """Look at the log, then let the settle time pass and look again (what the loop does)."""
+        first = self.n.watch(now)
+        return first if first != "settling" else self.n.watch(now + self.m.SETTLE + 1)
+
+    def windows(self):
+        return [s for s in self.fake.scripts if "prompt_begin" in s]
+
+    def test_old_log_lines_do_not_count_and_nothing_happens_without_a_visit(self):
+        self.assertEqual(self.watch(), "no-client")
+        self.assertEqual(self.windows(), [])
+
+    def test_a_visit_shows_the_window_with_install_and_the_reminder_text(self):
+        self.visit()
+        self.assertEqual(self.watch(), "shown")
+        self.assertEqual(len(self.windows()), 1)
+        text = " ".join(self.fake.scripts)
+        self.assertIn("Install|TWEAKED_UPDATE CONFIRM=YES", text)
+        self.assertIn("one more time", text)  # the first window says it will come back once
+
+    def test_the_window_waits_a_moment_so_fluidd_is_listening(self):
+        self.visit()
+        self.assertEqual(self.n.watch(0), "settling")
+        self.assertEqual(self.windows(), [])
+        self.assertEqual(self.n.watch(self.m.SETTLE + 1), "shown")
+
+    def test_second_visit_shows_the_last_reminder_and_the_third_nothing(self):
+        self.visit()
+        self.assertEqual(self.watch(), "shown")
+        self.visit(self.m.MIN_GAP + 1)
+        self.assertEqual(self.watch(100), "shown")
+        self.assertIn("Last reminder", " ".join(self.fake.scripts[len(self.fake.scripts) // 2:]))
+        self.visit(self.m.MIN_GAP + 1)
+        self.assertEqual(self.watch(200), "limit")
+        self.assertEqual(len(self.windows()), 2)
+
+    def test_a_reconnect_soon_after_a_window_does_not_use_up_the_second_one(self):
+        self.visit()
+        self.assertEqual(self.watch(), "shown")
+        self.visit(30)  # a phone waking up
+        self.assertEqual(self.watch(100), "gap")
+        self.assertEqual(len(self.windows()), 1)
+        # the visit counted as seen: a later reconnect-free moment shows nothing by itself
+        self.assertEqual(self.watch(200), "no-client")
+
+    def test_the_count_survives_a_restart_of_the_service(self):
+        self.visit()
+        self.assertEqual(self.watch(), "shown")
+        again = self.m.Notice(self.fake.release_url, self.fake.moonraker, self.dir, moonraker_log=self.log,
+                              wall=lambda: self.wall[0])
+        self.visit(self.m.MIN_GAP + 1)
+        self.assertEqual(again.watch(0), "settling")
+        self.assertEqual(again.watch(self.m.SETTLE + 1), "shown")
+        self.visit(self.m.MIN_GAP + 1)
+        self.assertEqual(again.watch(100), "limit")
+
+    def test_installed_or_newer_than_the_offer_means_no_window(self):
+        (self.dir / "VERSION").write_text("1.4.0\n", encoding="utf-8")
+        self.visit()
+        self.assertEqual(self.watch(), "no-offer")
+        self.assertEqual(self.windows(), [])
+
+    def test_a_new_release_starts_the_count_again(self):
+        self.visit()
+        self.assertEqual(self.watch(), "shown")
+        self.fake.release = bundle("1.4.1")
+        self.assertEqual(self.n.step(self.n.next_fetch + 1), "announced")
+        self.fake.scripts.clear()
+        self.visit(self.m.MIN_GAP + 1)
+        self.assertEqual(self.watch(), "shown")
+        self.assertIn("one more time", " ".join(self.fake.scripts))
+
+    def test_not_while_printing_and_the_visit_is_not_used_up(self):
+        self.fake.print_state = "printing"
+        self.visit()
+        self.assertEqual(self.watch(), "busy")
+        self.fake.print_state = "standby"
+        self.visit(5)
+        self.assertEqual(self.watch(100), "shown")
+
+    def test_without_the_updater_or_a_bundle_there_is_no_offer_and_no_window(self):
+        self.fake.objects = ["print_stats"]
+        self.visit()
+        self.assertEqual(self.watch(), "no-updater")
+        self.assertEqual(self.windows(), [])
+
+    def test_only_web_clients_count(self):
+        self.visit(line=IDENTIFY.replace("Type: web", "Type: bot"))
+        self.visit(line=OPENED)
+        self.assertEqual(self.watch(), "no-client")
+
+    def test_a_rotated_or_missing_log_is_survived(self):
+        self.log.unlink()
+        self.assertEqual(self.watch(), "no-client")
+        self.log.write_text(IDENTIFY, encoding="utf-8")  # the new file after the nightly rotation
+        self.assertEqual(self.watch(), "shown")
+
+    def test_off_switch_stops_the_windows_too(self):
+        (self.dir / "disabled").write_text("", encoding="utf-8")
+        self.visit()
+        self.assertEqual(self.watch(), "off")
+
+    def test_window_text_has_no_semicolon_quote_or_hash(self):
+        for shown in (0, 1):
+            for line in self.m.window(self.m.parse_version("1.4.0"), self.m.parse_version("1.3.1"), shown):
+                self.assertNotIn(";", line)
+                self.assertNotIn('"', line)
+                self.assertNotIn("#", line)
+
+
 class SafetyTest(Case):
     def test_never_while_a_print_runs_or_is_paused_then_later(self):
         n = self.notice()

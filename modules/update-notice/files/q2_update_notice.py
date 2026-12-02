@@ -31,6 +31,11 @@ CHECK_EVERY = 12 * 3600  # one request every 12 hours
 RETRY_FETCH = 3600       # GitHub did not answer: try again in an hour
 BUSY_RETRY = 600         # a print is running (or Moonraker is silent): ask again in 10 minutes
 LOOP_SECONDS = 10
+WATCH_SECONDS = 2        # how often the Moonraker log is looked at for somebody opening Fluidd
+MOONRAKER_LOG = "/home/qidi/printer_data/logs/moonraker.log"
+SETTLE = 4               # seconds between "somebody opened Fluidd" and the window (Fluidd must be listening)
+MIN_GAP = 600            # seconds: a page that reconnects soon after a window does not use up the next one
+MAX_SHOWS = 2            # windows per release when Fluidd is opened; after that only the red console line
 
 _TAG = re.compile(r"^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})$")
 
@@ -55,14 +60,22 @@ def message(latest, current, can_update=False):
             % (text_of(latest), text_of(current)))
 
 
-def window(latest, current):
-    """The question in Fluidd's window with two buttons: the same one the updater opens (q2_update.offer)."""
-    return ['action:prompt_begin Tweaked update',
-            'action:prompt_text New version %s is ready (you have %s). Install it now? The printer must be idle.'
-            % (text_of(latest), text_of(current)),
-            'action:prompt_button Install|TWEAKED_UPDATE CONFIRM=YES|primary',
-            'action:prompt_footer_button Not now|TWEAKED_UPDATE_LATER',
-            'action:prompt_show']
+def window(latest, current, shown=None):
+    """The question in Fluidd's window with two buttons: the same one the updater opens (q2_update.offer).
+    shown = how many times the window has been opened for this release when somebody opened Fluidd (0 = the first
+    time): the text then says what happens when it is closed. No semicolon, quote or hash in any line: QIDI's Klipper
+    cuts a G-code line there."""
+    lines = ['action:prompt_begin Tweaked update',
+             'action:prompt_text New version %s is ready (you have %s). Install it now? The printer must be idle.'
+             % (text_of(latest), text_of(current))]
+    if shown == 0:
+        lines.append('action:prompt_text If you close this window it comes back one more time when you open Fluidd again.')
+    elif shown is not None:
+        lines.append('action:prompt_text Last reminder. After this only the red line in the console stays. '
+                     'TWEAKED_UPDATE_CHECK opens this window again any time.')
+    return lines + ['action:prompt_button Install|TWEAKED_UPDATE CONFIRM=YES|primary',
+                    'action:prompt_footer_button Not now|TWEAKED_UPDATE_LATER',
+                    'action:prompt_show']
 
 
 def _get_json(url, timeout):
@@ -80,7 +93,8 @@ def _post_script(moonraker, script):
 
 
 class Notice:
-    def __init__(self, release_url=RELEASE_URL, moonraker=MOONRAKER, state_dir=STATE_DIR, clock=time.monotonic):
+    def __init__(self, release_url=RELEASE_URL, moonraker=MOONRAKER, state_dir=STATE_DIR, clock=time.monotonic,
+                 moonraker_log=MOONRAKER_LOG, wall=time.time):
         self.release_url = release_url
         self.moonraker = moonraker
         self.dir = Path(state_dir)
@@ -88,6 +102,10 @@ class Notice:
         self.next_busy = 0
         self.pending = None
         self.bundle = False
+        self.log_path = Path(moonraker_log)
+        self.wall = wall
+        self.show_at = None
+        self.log_ino, self.log_pos = self._log_end()  # visits from before the service started do not count
 
     # --- small helpers -------------------------------------------------------------------------------------------
     def _read(self, name):
@@ -154,6 +172,98 @@ class Notice:
                 pass  # the red line says what to do
         (self.dir / "announced").write_text(text_of(latest) + "\n", encoding="utf-8")
 
+    # --- the window when somebody opens Fluidd --------------------------------------------------------------------
+    def _offer(self):
+        """{'version': (X, Y, Z), 'shown': n, 'last': seconds} of the release that can be installed from Fluidd, or None."""
+        try:
+            data = json.loads((self.dir / "offer.json").read_text(encoding="utf-8"))
+            version = parse_version(data["version"])
+            return {"version": version, "shown": int(data["shown"]), "last": float(data["last"])} if version else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def _save_offer(self, version, shown, last):
+        body = json.dumps({"version": text_of(version), "shown": shown, "last": last})
+        tmp = self.dir / "offer.json.tmp"
+        tmp.write_text(body + "\n", encoding="utf-8")
+        tmp.replace(self.dir / "offer.json")
+
+    def _remember_offer(self, found, current):
+        """After a look at GitHub: keep the count of windows while the same release waits, start it for a new one,
+        forget it when there is nothing to install from Fluidd."""
+        old = self._offer()
+        if found is not None and found > current and self.bundle:
+            if old is None or old["version"] != found:
+                self._save_offer(found, 0, 0.0)
+        elif old is not None:
+            try:
+                (self.dir / "offer.json").unlink()
+            except OSError:
+                pass
+
+    def _log_end(self):
+        try:
+            st = self.log_path.stat()
+            return st.st_ino, st.st_size
+        except OSError:
+            return None, 0
+
+    def _visits(self):
+        """How many web clients identified themselves to Moonraker since the last look (Fluidd does that right after
+        it connects). The log is rotated at midnight: a different file or a shorter one is read from its start."""
+        ino, size = self._log_end()
+        if ino is None:
+            self.log_ino, self.log_pos = None, 0
+            return 0
+        if ino != self.log_ino or size < self.log_pos:
+            self.log_ino, self.log_pos = ino, 0
+        if size - self.log_pos > 2000000:  # a huge backlog: only the end matters
+            self.log_pos = size - 65536
+        try:
+            with open(self.log_path, "rb") as f:
+                f.seek(self.log_pos)
+                data = f.read(max(0, size - self.log_pos))
+        except OSError:
+            return 0
+        self.log_pos += len(data)
+        text = data.decode("utf-8", "replace")
+        return sum(1 for line in text.splitlines() if "Client Identified" in line and "Type: web" in line)
+
+    def watch(self, now):
+        """Called every few seconds. Somebody opened Fluidd while a release waits: open the window (twice at most per
+        release, never closer than MIN_GAP to the last one, never during a print). Returns what happened."""
+        if (self.dir / "disabled").exists():
+            return "off"
+        offer = self._offer()
+        installed = self.installed()
+        if offer is None or installed is None or offer["version"] <= installed:
+            self._visits()
+            self.show_at = None
+            return "no-offer"
+        if self.show_at is None:
+            if not self._visits():
+                return "no-client"
+            if offer["shown"] >= MAX_SHOWS:
+                return "limit"
+            if self.wall() - offer["last"] < MIN_GAP:
+                return "gap"
+            if self.busy():
+                return "busy"
+            if not self.has_object("gcode_macro TWEAKED_UPDATE"):
+                return "no-updater"
+            self.show_at = now + SETTLE
+            return "settling"
+        if now < self.show_at:
+            return "settling"
+        self.show_at = None
+        try:
+            for line in window(offer["version"], installed, offer["shown"]):
+                _post_script(self.moonraker, 'RESPOND TYPE=command MSG="%s"' % line)
+            self._save_offer(offer["version"], offer["shown"] + 1, self.wall())
+        except Exception:
+            return "show-failed"
+        return "shown"
+
     # --- one decision --------------------------------------------------------------------------------------------
     def step(self, now):
         if (self.dir / "disabled").exists():
@@ -173,6 +283,7 @@ class Notice:
                 self.next_fetch = now + RETRY_FETCH
                 return "fetch-failed"
             self.next_fetch = now + CHECK_EVERY
+            self._remember_offer(found, current)
             if found is None or found <= current or text_of(found) == self._read("announced"):
                 return "up-to-date"
             self.pending = found
@@ -195,12 +306,22 @@ def main(environ=None):
     n = Notice(env.get("Q2_UPDATE_URL", RELEASE_URL), env.get("Q2_UPDATE_MOONRAKER", MOONRAKER),
                env.get("Q2_UPDATE_DIR", STATE_DIR))
     last = None
+    next_step = 0
     while True:
-        result = n.step(time.monotonic())
-        if result != last and result not in ("waiting", "up-to-date"):
-            print("q2-update-notice: %s" % result, flush=True)
-        last = result
-        time.sleep(LOOP_SECONDS)
+        now = time.monotonic()
+        if now >= next_step:
+            next_step = now + LOOP_SECONDS
+            result = n.step(now)
+            if result != last and result not in ("waiting", "up-to-date"):
+                print("q2-update-notice: %s" % result, flush=True)
+            last = result
+        try:
+            shown = n.watch(now)
+            if shown in ("shown", "show-failed"):
+                print("q2-update-notice: window %s" % shown, flush=True)
+        except Exception as exc:  # the window is a bonus: never stop the loop for it
+            print("q2-update-notice: watch failed (%s)" % exc.__class__.__name__, flush=True)
+        time.sleep(WATCH_SECONDS)
 
 
 if __name__ == "__main__":
