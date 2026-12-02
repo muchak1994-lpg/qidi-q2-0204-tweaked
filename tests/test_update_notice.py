@@ -164,6 +164,57 @@ class AnnounceTest(Case):
         self.assertEqual(self.fake.scripts, [])
 
 
+def bundle(version):
+    names = ["q2-update-%s.manifest.json" % version, "q2-update-%s.manifest.json.sig" % version,
+             "q2-update-%s.zip" % version]
+    return {"tag_name": "v" + version, "draft": False, "prerelease": False,
+            "assets": [{"name": n} for n in names]}
+
+
+class FromFluiddTest(Case):
+    """With the self-update module and a release that carries an update bundle, the window offers Install."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake.objects = ["print_stats", "gcode_macro TWEAKED_UPDATE"]
+        self.fake.release = bundle("1.4.0")
+
+    def window(self):
+        return [s for s in self.fake.scripts if s.startswith("RESPOND TYPE=command")]
+
+    def test_the_message_and_a_window_with_install_and_not_now(self):
+        self.assertEqual(self.due(self.notice()), "announced")
+        self.assertIn("Open Fluidd and press Install in the window", self.fake.scripts[0])
+        window = self.window()
+        self.assertIn("action:prompt_begin", window[0])
+        self.assertTrue(any("Install|TWEAKED_UPDATE CONFIRM=YES|primary" in s for s in window), window)
+        self.assertTrue(any("Not now|TWEAKED_UPDATE_LATER" in s for s in window), window)
+        self.assertIn("action:prompt_show", window[-1])
+
+    def test_the_window_is_the_same_as_the_one_the_updater_opens(self):
+        path = ROOT / "modules" / "self-update" / "files" / "q2_update.py"
+        sys.path.insert(0, str(ROOT / "tools"))
+        spec = importlib.util.spec_from_file_location("q2_update", path)
+        updater = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(updater)
+        offered = []
+        updater.offer("1.4.0", (1, 3, 1), respond=offered.append)
+        self.due(self.notice())
+        self.assertEqual(self.window(), offered)
+
+    def test_a_release_without_a_bundle_still_asks_for_the_computer(self):
+        self.fake.release["assets"] = self.fake.release["assets"][:2]
+        self.assertEqual(self.due(self.notice()), "announced")
+        self.assertIn("with the help of a computer", self.fake.scripts[0])
+        self.assertEqual(self.window(), [])
+
+    def test_without_the_update_module_there_is_no_window(self):
+        self.fake.objects = ["print_stats"]
+        self.assertEqual(self.due(self.notice()), "announced")
+        self.assertIn("with the help of a computer", self.fake.scripts[0])
+        self.assertEqual(self.window(), [])
+
+
 class SafetyTest(Case):
     def test_never_while_a_print_runs_or_is_paused_then_later(self):
         n = self.notice()
@@ -186,6 +237,12 @@ class SafetyTest(Case):
         self.assertEqual(self.fake.scripts, [])
         self.fake.release_status = 200
         self.assertEqual(n.step(n.next_fetch + 1), "announced")
+
+    def test_no_release_at_all_is_not_a_failure(self):
+        self.fake.release_status = 404
+        n = self.notice()
+        self.assertEqual(self.due(n), "up-to-date")
+        self.assertEqual(self.fake.scripts, [])
 
     def test_one_request_per_interval_not_more(self):
         n = self.notice()

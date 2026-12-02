@@ -14,11 +14,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import build  # noqa: E402
 import install  # noqa: E402
 
-OPTIONAL = [m["id"] for m in build.load_modules() if not m.get("default", True) and m["id"] != install.KERNEL_MODULE]
+REAL = build.load_modules()
+OPTIONAL = [m["id"] for m in REAL if not m.get("default", True) and m["id"] != install.KERNEL_MODULE]
+# The questions are tested with one made-up optional module asked first, however many real ones are optional.
+STAND_IN = {"id": "stand-in-extra", "order": 0, "default": False, "title": "a made-up extra", "files": {}}
+ASKABLE = [STAND_IN["id"]] + OPTIONAL
 
 
 class DefaultSetTests(unittest.TestCase):
     def test_only_what_needs_a_choice_of_the_user_stays_optional(self):
+        # start-keep-xy: leaves out two homings of a print start; kept optional by choice
+        # self-update is NOT in this list: it is on by default (the owner wants everyone to get new versions);
+        # it installs only a signed release and only after the user presses Install
         self.assertEqual(sorted(OPTIONAL), ["phone-notifications", "start-keep-xy"])
 
     def test_the_screen_window_the_ai_service_modules_and_the_log_come_with_every_install(self):

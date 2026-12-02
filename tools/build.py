@@ -101,6 +101,18 @@ def apply_byte_edits(data, edits, label):
     return bytes(buf)
 
 
+def source_bytes(mod, spec):
+    """A new file of this project (a "source"), as it goes to the printer.
+
+    A file taken from outside the module's folder (tools/, for self-update) goes with LF line ends: a Git copy on
+    Windows from before .gitattributes asked for that keeps CRLF in the files that have not changed since, and no
+    other copy of the project would recognise such a file on the printer."""
+    data = (mod["_dir"] / spec["source"]).read_bytes()
+    if ".." in Path(spec["source"]).parts:
+        data = data.replace(b"\r\n", b"\n")
+    return data
+
+
 def build(selected, stock_reader=None, out_dir=None, with_sources=True):
     """Return {printer_path: bytes} for the selected modules (in module order)."""
     if stock_reader is None:
@@ -115,7 +127,7 @@ def build(selected, stock_reader=None, out_dir=None, with_sources=True):
             if "source" in spec:  # a new file that belongs to this project
                 if path in files:
                     raise BuildError("%s: %s is already built by %s" % (mod["id"], path, owners[path]))
-                files[path] = (mod["_dir"] / spec["source"]).read_bytes()
+                files[path] = source_bytes(mod, spec)
                 owners[path] = [mod["id"]]
                 continue
             if "generator" in spec:  # rebuilt from official packages by a tool (the screen program)

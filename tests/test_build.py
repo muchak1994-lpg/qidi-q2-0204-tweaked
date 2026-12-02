@@ -63,6 +63,21 @@ class BuildTest(unittest.TestCase):
         files, owners = build.build([m], stock_reader=reader)
         self.assertEqual(files["/k/new.cfg"], b"[x]\n")
 
+    def test_a_file_from_outside_the_module_reaches_the_printer_with_lf_line_ends(self):
+        # a Git copy on Windows from before .gitattributes asked for LF keeps CRLF in the files that did not change
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "modules" / "n"
+            (d / "files").mkdir(parents=True)
+            (Path(tmp) / "tools").mkdir()
+            (Path(tmp) / "tools" / "t.py").write_bytes(b"x = 1\r\ny = 2\r\n")
+            (d / "files" / "own.bin").write_bytes(b"\x00a\r\nb")
+            m = {"id": "n", "order": 1, "_dir": d, "files": {"/k/t.py": {"source": "../../tools/t.py"},
+                                                             "/k/own.bin": {"source": "files/own.bin"}}}
+            files, owners = build.build([m], stock_reader=reader)
+        self.assertEqual(files["/k/t.py"], b"x = 1\ny = 2\n")
+        self.assertEqual(files["/k/own.bin"], b"\x00a\r\nb")  # the module's own files go byte for byte
+
     def test_byte_edits(self):
         out = build.apply_byte_edits(b"\x00\x01\x02\x03", [[1, "0102", "aabb"]], "t")
         self.assertEqual(out, b"\x00\xaa\xbb\x03")

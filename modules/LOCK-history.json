@@ -287,7 +287,12 @@
   "7d072b48526b023950e4c48db01e8c273554a6401119f5691e7589ba9bc65d9d"
  ],
  "/usr/local/lib/q2-update-notice/q2_update_notice.py": [
-  "6c872d62926ec7ef1bcf4a4610059d2ea3a14557bfd4f66f17cbaabfcc7bd586"
+  "6c872d62926ec7ef1bcf4a4610059d2ea3a14557bfd4f66f17cbaabfcc7bd586",
+  "b04b27693ec241ae3fababe8c3f3e1a9a85c678ef535e52fce0968ccadc247cf"
+ ],
+ "/usr/local/lib/q2-update/release.public": [
+  "827d096d92f3deeaa0e8070d79f45beb176768e57a958a1cd325f5f4b754b048",
+  "84361a7a6188d8bfe34df5b4413ee816a4e0b60ead1c81a6ab1f5fd9e9cae39b"
  ],
  "/usr/local/lib/q2-zram/q2_zram_check.sh": [
   "bc72c06fd79e14e5d1d39b418793d34289e8a5a137555dbbdd98dc506f18a81b"

@@ -10,7 +10,7 @@ Community fixes and small improvements for the **QIDI Q2** 3D printer running fi
 
 ## What it fixes
 
-84 modules (81 installed by default; `phone-notifications` and `start-keep-xy` are optional, with `--with`; `kernel-v6` is only a card for the separate kernel step, `--kernel`): screen program (print queue from 03.02, update popup off, dark mode for the light,
+85 modules (82 installed by default; `phone-notifications` and `start-keep-xy` are optional, with `--with`; `kernel-v6` is only a card for the separate kernel step, `--kernel`): screen program (print queue from 03.02, update popup off, dark mode for the light,
 filament drying fixes), Klipper fixes (bed mesh probe retries, homing, fuzzy skin, hotend fan, QIDI Box heaters
 and fan threshold, MCU errors, safe settings saving and more, several from upstream Klipper), macros (Z homing
 guard, load temperature after a hotter filament, drying from Fluidd), Moonraker/Fluidd fixes, stable Ethernet MAC,
@@ -100,6 +100,22 @@ server (ntfy.sh) - no account, no phone number; or your own ntfy server. The ins
 (in the window, and saved in a file `backups/notify-<printer address>-channel.txt` on your PC so it is not lost when the window closes) and sends a test message. `--notify yes|no` answers in advance; uninstall removes it.
 Anyone who knows the secret command channel could resume or cancel a paused print, so keep the settings private.
 
+### Update from Fluidd (on by default)
+
+It comes with every install (`--skip self-update` leaves it out), so everyone can get new versions. When a newer release is published, a window in Fluidd
+offers **Install** (also by hand: `TWEAKED_UPDATE_CHECK`, then `TWEAKED_UPDATE CONFIRM=YES`). The printer downloads the
+release itself, checks the project's signature before it changes anything, updates only the modules it already has,
+waits while a print runs or a heater is on, and puts the old files back if something fails. If the power goes out
+during an update and Klipper cannot start afterwards, the printer finishes or undoes the update by itself after it
+starts (allow about ten minutes); if Klipper starts normally, the console asks you to run
+`TWEAKED_UPDATE CONFIRM=YES`. New modules, the screen
+program, the time zone, generated files and any module whose files you changed yourself still need the installer on
+the PC. Anyone who can open your Fluidd can start an update (only to a release signed with the project's key).
+Tried on the author's printer on 29.11.2026 with a temporary key and trial releases: a good update, a refused bad
+signature and going back after a broken update and after a power cut worked. The **Install** button did not at first;
+it was fixed and worked when tried again the same evening. A download of a real release from GitHub has not been tried
+on a printer. No release is signed yet: until the project's key is made, the printer refuses every release.
+
 ## Go back
 
 ```
@@ -110,6 +126,8 @@ Everything is put back from the PC backups (all runs of the installer for that p
 `backups` folder, and run updates from the same project folder); calibration saved since stays.
 Lost the `backups` folder or changed PC? `py tools/install.py uninstall --from-stock --host PRINTER_IP`
 puts QIDI's originals from the official package back instead.
+**After an update from Fluidd** uninstall with the newest version of the project: it knows the newer files and also
+removes the ones the update added (an older copy says so and changes nothing).
 
 **Other modifications on the printer?** The installer only accepts files that are QIDI's 01.01.02.04 originals
 or a version of ours. If you installed other fixes, re-install 01.01.02.04 from USB first
