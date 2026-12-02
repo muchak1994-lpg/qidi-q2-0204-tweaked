@@ -306,7 +306,8 @@
  ],
  "/usr/local/lib/q2-update/install.py": [
   "0afd387bfc10ff6da2508542a45711a4a73ed4df8f02ba40b06aaf1dafbb6e77",
-  "91b0ec8a410b555336df9b9d7f4827bdf89e4cb42086272c90e3636ec0abc64f"
+  "91b0ec8a410b555336df9b9d7f4827bdf89e4cb42086272c90e3636ec0abc64f",
+  "0d49178a66d64f9ea3fd290b051d067541cbc7ccac231a071b89752340126f6c"
  ],
  "/usr/local/lib/q2-update/release.public": [
   "827d096d92f3deeaa0e8070d79f45beb176768e57a958a1cd325f5f4b754b048",

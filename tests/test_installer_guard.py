@@ -191,6 +191,7 @@ class BusyPrinterTest(Base):
 # ------------------------------------------------------------------ 2: an update keeps the optional modules
 class KeepInstalledTest(Base):
     OWN = "/home/qidi/extra/tool.py"
+    BIN = "/home/qidi/QIDI_Client/bin/program"
 
     def setUp(self):
         super().setUp()
@@ -203,6 +204,9 @@ class KeepInstalledTest(Base):
             {"id": "macro", "order": 3, "default": False, "files": {CFG: {
                 "base": "printer", "edits": [["timeout: 43200\n", "timeout: 300\n"]],
                 "previous": [[["timeout: 43200\n", "timeout: 600\n"]]]}}},
+            {"id": "patch", "order": 4, "default": False, "files": {self.BIN: {
+                "byte_edits": [[2, "0000", "abcd"], [6, "00", "ef"]],
+                "previous": [[[2, "0000", "1234"]]]}}},
         ]
         install.build.load_modules = lambda: self.mods
         install.load_history = lambda: {self.OWN: [sha(b"version = 1\n"), sha(b"version = 2\n")]}
@@ -224,6 +228,16 @@ class KeepInstalledTest(Base):
         for value in (b"300", b"600"):
             self.p.files[CFG][0] = STOCK[CFG].replace(b"43200", value)
             self.assertEqual(self.keep(), ["base", "macro"])
+
+    def test_a_module_that_only_patches_a_program_is_recognised_by_its_bytes_now_and_in_its_earlier_form(self):
+        for value in ("1111abcd2222ef", "11111234222200"):
+            self.p.files[self.BIN] = [bytes.fromhex(value), "qidi", "qidi", "755"]
+            self.assertEqual(self.keep(), ["base", "patch"], value)
+
+    def test_a_program_without_the_whole_patch_does_not_bring_the_module_in(self):
+        for value in ("11110000222200", "1111abcd222200", "11"):  # untouched, half of the patch, too short
+            self.p.files[self.BIN] = [bytes.fromhex(value), "qidi", "qidi", "755"]
+            self.assertEqual(self.keep(), ["base"], value)
 
     def test_a_file_from_outside_the_module_is_recognised_by_a_copy_that_has_it_with_crlf(self):
         (self.tmp / "tools").mkdir()
@@ -299,8 +313,9 @@ class RealModulesTest(unittest.TestCase):
             if m.get("default", True) or m["id"] == install.KERNEL_MODULE:
                 continue  # the kernel card has no files: tools/kernel.py does the work
             files = m.get("files", {})
-            self.assertTrue(any("source" in s or s.get("base") == "printer" and s.get("edits") for s in files.values()),
-                            m["id"] + " has neither an own file nor a config edit: keep_installed cannot see it")
+            self.assertTrue(any("source" in s or s.get("base") == "printer" and s.get("edits") or s.get("byte_edits")
+                                for s in files.values()),
+                            m["id"] + " has no own file, config edit or byte patch: keep_installed cannot see it")
 
 
 # ------------------------------------------------------------------ 3: the camera AI service is QIDI's

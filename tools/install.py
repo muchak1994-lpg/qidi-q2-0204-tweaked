@@ -642,12 +642,22 @@ def select(skip, extra=()):
     return [m for m in mods if m["id"] not in skip and (m.get("default", True) or m["id"] in extra)]
 
 
+def has_byte_edits(data, spec):
+    """True when `data`, a program on the printer, carries all the byte patches of one version of a module (the current
+    one or an earlier one)."""
+    for edits in [spec.get("byte_edits", [])] + spec.get("previous", []):
+        if edits and all(len(e) == 3 and data[e[0]:e[0] + len(e[2]) // 2] == bytes.fromhex(e[2]) for e in edits):
+            return True
+    return False
+
+
 def keep_installed(p, selected, skip=()):
     """The selection plus the optional modules the printer already has. An update used to drop them unless every --with
     was typed again: the 'Printer screen' window disappeared from Fluidd and the modules' files stayed old.
 
     A module with files of its own is there when one of them is on the printer in a version of ours; a module that only
-    edits a configuration file, when its lines (current or earlier ones) are in that file. --skip leaves a module out."""
+    edits a configuration file, when its lines (current or earlier ones) are in that file; a module that only patches
+    bytes of a program, when those bytes are in it. --skip leaves a module out."""
     chosen = [m["id"] for m in selected if not m.get("default", True)]
     candidates = [m for m in build.load_modules()
                   if not m.get("default", True) and m["id"] not in chosen and m["id"] not in skip]
@@ -669,8 +679,10 @@ def keep_installed(p, selected, skip=()):
                       % (mid, ", ".join(present)))
             continue
         for path, spec in m.get("files", {}).items():
-            data = p.read(path) if spec.get("base") == "printer" and spec.get("edits") else None
-            if data is not None and strip_config_edits(data, [m], path) != data:
+            patched = bool(spec.get("byte_edits"))
+            data = p.read(path) if patched or spec.get("base") == "printer" and spec.get("edits") else None
+            if data is not None and (has_byte_edits(data, spec) if patched
+                                     else strip_config_edits(data, [m], path) != data):
                 found.append(mid)
                 break
     if not found:
