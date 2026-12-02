@@ -635,7 +635,7 @@ class ConsoleFilterTest(unittest.TestCase):
             ("tweaked-save-settings", "Hide settings saved by the screen"),
             ("tweaked-ai-code", "Hide AI status codes"),
             ("tweaked-notify-echo", "Hide phone message commands"),
-            ("tweaked-update-echo", "Hide update notice commands"),
+            ("tweaked-update-echo", "Hide update commands and red notices"),
             ("tweaked-prompt-lines", "Hide pop-up window commands")])
 
     def test_shipped_module_hides_the_noise_and_keeps_the_readable_lines(self):
@@ -661,7 +661,9 @@ class ConsoleFilterTest(unittest.TestCase):
             "tweaked-update-echo": (
                 'RESPOND TYPE=error MSG="New TWEAKED version 1.4.0 (currently 1.3.1). Download."',
                 "!! New TWEAKED version 1.4.0 (currently 1.3.1). Download and install with the help of a computer.",
-                'RESPOND MSG="Tweaked update: version 1.4.0 is ready (currently 1.3.1). Download."'),
+                'RESPOND MSG="Tweaked update: version 1.4.0 is ready (currently 1.3.1). Download."',
+                "!! Maintenance reminder: time to clean and oil the X/Y rails (every 100 h of printing).",
+                "!! Print finished. The chamber heater stays on for 5 more minutes for best results - keep the door closed."),
             "tweaked-prompt-lines": (
                 'RESPOND TYPE=command MSG="action:prompt_begin Tweaked update"',
                 "// action:prompt_show")}
@@ -671,7 +673,7 @@ class ConsoleFilterTest(unittest.TestCase):
         for readable in ("echo: Tweaked update: version 1.4.0 is ready (currently 1.3.1). Download and install.",
                          "echo: Tweaked update 1.4.0: downloading...",
                          "!! Tweaked update: not while a heater is on.",
-                         "!! Maintenance reminder: time to clean and oil the X/Y rails (every 100 h of printing).",
+                         "echo: Tweaked maintenance: time to clean and oil the X/Y rails (every 100 h of printing).",
                          "echo: Idle timeout: turning off heaters",
                          "TWEAKED_UPDATE_CHECK",
                          "SAVE_VARIABLE VARIABLE=color_slot0 VALUE=1",

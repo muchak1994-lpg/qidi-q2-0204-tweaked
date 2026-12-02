@@ -1,7 +1,7 @@
 {
  "id": "fluidd-drying-button",
  "order": 124,
- "title": "Fluidd: filament drying entry in the left navigation panel (same settings and commands as the printer screen)",
+ "title": "Fluidd: filament drying entry in the left navigation panel (same settings and commands as the printer screen) and a pulsing icon in the top bar while a drying runs",
  "files": {
   "/home/qidi/fluidd/assets/q2-drying.js": {
    "source": "files/q2-drying.js"
@@ -10,7 +10,7 @@
    "edits": [
     [
      "<script type=\"module\" crossorigin src=\"./assets/index-DlFvHGAh.js\"></script>",
-     "<script src=\"./assets/q2-drying.js?v=13\"></script><script type=\"module\" crossorigin src=\"./assets/index-DlFvHGAh.js\"></script>"
+     "<script src=\"./assets/q2-drying.js?v=14\"></script><script type=\"module\" crossorigin src=\"./assets/index-DlFvHGAh.js\"></script>"
     ]
    ]
   }

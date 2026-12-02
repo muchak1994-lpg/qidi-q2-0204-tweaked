@@ -116,7 +116,7 @@ class MaintenanceTests(unittest.TestCase):
         self.print_for(100 * H)
         self.assertEqual(list(self.scheduled), ["_TWEAKED_MAINT_REMIND_SHORT"])
         self.fire()
-        self.assertEqual(len(self.responds), 1)
+        self.assertEqual(len(self.responds), 2)  # the red line for the window, the plain one for the console
         self.assertIn("X/Y rails", self.responds[0])
         self.assertIn("100 h", self.responds[0])
         self.assertNotIn("fans", self.responds[0])
@@ -127,10 +127,10 @@ class MaintenanceTests(unittest.TestCase):
     def test_at_300_hours_both_reminders_come_as_two_separate_windows_and_messages(self):
         self.print_for(300 * H)
         self.fire()
-        self.assertEqual(len(self.responds), 2)
+        self.assertEqual(len(self.responds), 4)
         self.assertIn("X/Y rails", self.responds[0])
-        self.assertIn("Z screws and dust the fans", self.responds[1])
-        self.assertIn("300 h", self.responds[1])
+        self.assertIn("Z screws and dust the fans", self.responds[2])
+        self.assertIn("300 h", self.responds[2])
         self.assertEqual([m[0] for m in self.shells], ["Maintenance: X/Y rails", "Maintenance: Z screws and fans"])
         self.assertTrue(all(m[6:9] == ["", "", ""] for m in self.shells))
 
@@ -149,7 +149,7 @@ class MaintenanceTests(unittest.TestCase):
     def test_one_long_print_over_several_intervals_gives_one_reminder(self):
         self.print_for(250 * H)
         self.fire()
-        self.assertEqual(len(self.responds), 1)
+        self.assertEqual(len(self.responds), 2)
 
     def test_no_window_while_a_new_print_has_started(self):
         self.print_for(100 * H)
@@ -161,7 +161,7 @@ class MaintenanceTests(unittest.TestCase):
         self.notify = False
         self.print_for(100 * H)
         self.fire()
-        self.assertEqual(len(self.responds), 1)
+        self.assertEqual(len(self.responds), 2)
         self.assertEqual(self.shells, [])
 
     def test_status_says_when_the_next_reminders_come(self):

@@ -44,11 +44,12 @@
  },
  {
   "id": "tweaked-update-echo",
-  "name": "Hide update notice commands",
+  "name": "Hide update commands and red notices",
   "type": "expression",
-  "value": "RESPOND TYPE=error MSG=\"New TWEAKED version|!! New TWEAKED version|RESPOND MSG=\"Tweaked update",
+  "value": "RESPOND TYPE=error MSG=\"New TWEAKED version|!! New TWEAKED version|RESPOND MSG=\"Tweaked update|!! Maintenance reminder:|!! Print finished\\. The chamber heater stays on",
   "was": [
-   "RESPOND TYPE=error MSG=\"New TWEAKED version"
+   "RESPOND TYPE=error MSG=\"New TWEAKED version",
+   "RESPOND TYPE=error MSG=\"New TWEAKED version|!! New TWEAKED version|RESPOND MSG=\"Tweaked update"
   ]
  },
  {

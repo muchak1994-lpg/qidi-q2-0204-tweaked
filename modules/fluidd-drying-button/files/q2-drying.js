@@ -8,7 +8,9 @@
  *   SET_FILAMENT_DRY END_TIME=<seconds> BED_TEMP=<C> CHAMBER_TEMP=<C>
  *   SET_FILAMENT_DRY END_TIME=0 BED_TEMP=0 CHAMBER_TEMP=0      (stop)
  * The values below are the screen program's own table (QIDI 01.01.02.04).
- * This file does not touch Fluidd's own code: it only adds the entry and the window.
+ * While a drying runs, a pulsing icon stands in the top bar, left of "upload and print" (the left panel
+ * is often hidden). It is next to the emergency stop, so it is not a button: a click on it does nothing.
+ * This file does not touch Fluidd's own code: it only adds the entry, the window and that icon.
  */
 (function () {
   'use strict';
@@ -453,11 +455,77 @@
   function schedule() {
     if (pending) return;
     pending = true;
-    setTimeout(place, 50);   // not requestAnimationFrame: that one waits while the page is in the background
+    // not requestAnimationFrame: that one waits while the page is in the background
+    setTimeout(function () { place(); placeIndicator(); fitName(); }, 50);
   }
+
+  // ---- "drying is running" icon in the top bar ------------------------------------------------
+  var IND_ID = 'q2-drying-top', running = null;   // running: null, or { endTime } of the drying
+  function indicatorCss() {
+    if (document.getElementById('q2-drying-top-css')) return;
+    var s = el('style');
+    s.id = 'q2-drying-top-css';
+    s.textContent =
+      '#q2-drying-top{display:flex;flex:0 0 auto;align-items:center;justify-content:center;width:32px;height:36px;margin:0 2px;color:#fb8c00;cursor:default;animation:q2d-pulse 2s ease-in-out infinite}' +
+      '#q2-drying-top svg{width:24px;height:24px;fill:currentColor}' +
+      '@keyframes q2d-pulse{0%,100%{opacity:1}50%{opacity:.2}}';
+    document.head.appendChild(s);
+  }
+  function makeIndicator() {
+    var ns = 'http://www.w3.org/2000/svg';
+    var box = el('div'), svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+    box.id = IND_ID;
+    box.setAttribute('role', 'img');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    path.setAttribute('d', ICON);
+    svg.appendChild(path);
+    box.appendChild(svg);
+    return box;
+  }
+  function placeIndicator() {
+    var mine = document.getElementById(IND_ID);
+    var bar = running && document.querySelector('header .toolbar-supplemental');
+    if (!bar) { if (mine) mine.remove(); return; }
+    indicatorCss();
+    if (!mine) mine = makeIndicator();
+    // "upload and print" is the one with the file chooser; without it, before the last button (the menu)
+    var before = Array.prototype.filter.call(bar.children, function (c) {
+      return c !== mine && c.querySelector('input[type=file]');
+    })[0] || bar.lastElementChild;
+    // move it only when it is not already there: every move wakes the watcher again
+    if (before !== mine && (mine.parentElement !== bar || mine.nextElementSibling !== before)) bar.insertBefore(mine, before);
+    var text = tr('active'), left = running.endTime > 1e9 ? running.endTime - Date.now() / 1000 : 0;
+    if (left > 0) text += ' (' + tr('left', { t: fmtLeft(left) }) + ')';
+    mine.setAttribute('title', text);
+    mine.setAttribute('aria-label', text);
+  }
+  // On a phone the buttons of the bar run over the printer's name: it is hidden while it does not fit. Hidden this
+  // way it keeps its place and size, so the same measurement brings it back.
+  function fitName() {
+    var name = document.querySelector('header .printer-title'), bar = document.querySelector('header .toolbar-supplemental');
+    if (!name || !bar) return;
+    var first = Array.prototype.map.call(bar.children, function (c) { return c.getBoundingClientRect(); })
+      .filter(function (r) { return r.width > 0; })[0];
+    var hide = !!first && first.left < name.getBoundingClientRect().right;
+    if (hide !== (name.style.visibility === 'hidden')) name.style.visibility = hide ? 'hidden' : '';
+  }
+  function readDrying() {
+    if (document.hidden) return;
+    api('GET', '/printer/objects/query?multi_color_controller=drying').then(function (res) {
+      var units = (((res || {}).status || {}).multi_color_controller || {}).drying || {};
+      // one entry per drying place: 'extra' (a spool on the build plate), a QIDI Box
+      var on = Object.keys(units).map(function (k) { return units[k] || {}; })
+        .filter(function (u) { return Number(u.dry_state || 0) === 1; })[0];
+      running = on ? { endTime: Number(on.end_time || 0) } : null;
+    }, function () { running = null; }).then(function () { placeIndicator(); fitName(); });
+  }
+
   function startWatching() {
     new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
     schedule();
+    readDrying();
+    setInterval(readDrying, 10000);
+    window.addEventListener('resize', schedule);
   }
   if (document.body) startWatching();
   else document.addEventListener('DOMContentLoaded', startWatching);
