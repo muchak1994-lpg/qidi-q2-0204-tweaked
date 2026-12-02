@@ -963,34 +963,46 @@ def fluidd_layouts_with_card(current, card):
 
 
 def fluidd_console_filters_with(current, wanted):
-    """Fluidd's saved console filters plus the `wanted` ones ({"id", "name", "value"}; type "contains", on), or None when all of
-    them are already there. A filter with the same id keeps its on/off state and value (also one the user switched off), only its label (and a value we shipped earlier, listed as "was") is refreshed; the user's own filters
-    keep their place; a saved value that is not a list of filters is replaced."""
+    """Fluidd's saved console filters plus the `wanted` ones ({"id", "name", "value", optionally "type" - "contains" if not
+    named}; on), or None when nothing has to change.
+
+    A filter with the same id keeps its on/off state; its label is refreshed, and a value we ourselves shipped before
+    (listed as "was") becomes the current value and type. A value the user wrote stays. "merged" ([{"id", "values"}])
+    names filters we shipped separately and now cover with this one: they go away (unless the user rewrote them), and the
+    one that remains is off only when every one of them was off. The user's own filters keep their place; a saved value
+    that is not a list of filters is replaced."""
     try:
         saved = json.loads(current) if current else []
     except ValueError:
         saved = []
-    filters = [f for f in saved if isinstance(f, dict)] if isinstance(saved, list) else []
-    have = {f.get("id") for f in filters}
+    filters = [dict(f) for f in saved if isinstance(f, dict)] if isinstance(saved, list) else []
     by_id = {w["id"]: w for w in wanted}
-
-    def refreshed(f):
+    for f in filters:
         w = by_id.get(f.get("id"))
         if w is None:
-            return f
-        # a filter we shipped earlier gets the current label, and a value we ourselves shipped before ("was") the current one;
-        # whether it is on, and a value the user wrote, stay the user's
-        out = dict(f, name=w["name"])
+            continue
+        f["name"] = w["name"]
         if f.get("value") in w.get("was", []):
-            out["value"] = w["value"]
-        return out
-
-    filters = [refreshed(f) for f in filters]
-    added = [{"id": w["id"], "enabled": True, "name": w["name"], "type": "contains", "value": w["value"]}
-             for w in wanted if w["id"] not in have]
-    if not added and filters == saved:
-        return None
-    return filters + added
+            f["value"], f["type"] = w["value"], w.get("type", "contains")
+    for w in wanted:
+        keeper = next((f for f in filters if f.get("id") == w["id"]), None)
+        if keeper is not None and keeper.get("value") != w["value"]:
+            continue  # rewritten by the user: it does not cover the others
+        gone = [f for m in w.get("merged", []) for f in filters
+                if f.get("id") == m["id"] and f.get("value") in m["values"]]
+        if not gone:
+            continue
+        on = any(f.get("enabled") for f in gone + ([keeper] if keeper else []))
+        filters = [f for f in filters if f not in gone]
+        if keeper is None:
+            keeper = {"id": w["id"], "enabled": on, "name": w["name"], "type": w.get("type", "contains"),
+                      "value": w["value"]}
+            filters.append(keeper)
+        keeper["enabled"] = on
+    have = {f.get("id") for f in filters}
+    filters += [{"id": w["id"], "enabled": True, "name": w["name"], "type": w.get("type", "contains"),
+                 "value": w["value"]} for w in wanted if w["id"] not in have]
+    return None if filters == saved else filters
 
 
 def resolve_action(p, action):
@@ -998,7 +1010,7 @@ def resolve_action(p, action):
 
     ["pc-timezone"] -> ["timezone", <the PC's zone>]
     ["fluidd-card", <card>] -> ["moonraker-db", "fluidd", "layout.layouts", <layouts with the card on>]
-    ["fluidd-console-filters", <JSON list of {"id","name","value"}>] -> ["moonraker-db", "fluidd", "console.consoleFilters", <filters>]
+    ["fluidd-console-filters", <JSON list of {"id","name","value"[,"type","was","merged"]}>] -> ["moonraker-db", "fluidd", "console.consoleFilters", <filters>]
     None when there is nothing to do (or the PC's zone is not known)."""
     if action[0] == "pc-timezone":
         zone = pc_timezone()

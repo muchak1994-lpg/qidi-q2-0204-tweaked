@@ -6,6 +6,7 @@
 Run:  python tests/test_install.py
 """
 import json
+import re
 import time
 import hashlib
 import shutil
@@ -590,21 +591,149 @@ class ConsoleFilterTest(unittest.TestCase):
     def ids(self, p):
         return [f["id"] for f in json.loads(p.db[self.KEY])]
 
-    def test_shipped_module_hides_the_notify_and_update_commands_but_not_the_message(self):
+    @staticmethod
+    def shipped():
         m = json.loads((Path(__file__).resolve().parent.parent / "modules" / "fluidd-console-filters" / "module.json")
                        .read_text(encoding="utf-8"))
-        filters = json.loads(m["actions"][0][1])
-        self.assertEqual([f["id"] for f in filters], ["tweaked-timelapse-frame", "tweaked-ai-code",
-                                                       "tweaked-notify-echo", "tweaked-update-echo",
-                                                       "tweaked-smart-status-echo", "tweaked-smart-status-state"])
-        hidden = lambda line: any(f["value"] in line for f in filters)
-        self.assertTrue(hidden("$ RUN_SHELL_COMMAND CMD=q2_notify PARAMS=\"--tsv 'x'\""))
-        self.assertTrue(hidden('$ RESPOND TYPE=error MSG="New TWEAKED version 1.4.0 (currently 1.3.1). Download."'))
+        return json.loads(m["actions"][0][1])
+
+    @staticmethod
+    def hides(f, line):
+        """What Fluidd 1.30.5 does with one filter (it tests the raw text of an entry)."""
+        if f.get("type") == "expression":
+            return re.search(f["value"], line) is not None
+        return f["value"].lower() in line.lower()
+
+    # what releases up to 1.4.4 left in Fluidd's settings (read from a real printer, 2.12.2026)
+    RELEASED = [
+        {"id": "tweaked-timelapse-frame", "enabled": True, "name": "Echo of timelapse frame (hidden by Tweaked)",
+         "type": "contains", "value": "MACRO=TIMELAPSE_TAKE_FRAME VARIABLE=takingframe"},
+        {"id": "tweaked-ai-code", "enabled": True, "name": "Echo of AI status code (hidden by Tweaked)",
+         "type": "contains", "value": "VARIABLE=qdc_ai_error_code"},
+        {"id": "tweaked-notify-echo", "enabled": True, "name": "Echo of phone message command (hidden by Tweaked)",
+         "type": "contains", "value": "RUN_SHELL_COMMAND CMD=q2_notify"},
+        {"id": "tweaked-update-echo", "enabled": True,
+         "name": "Echo of update notice command (hidden by Tweaked; the red message stays)",
+         "type": "contains", "value": 'RESPOND TYPE=error MSG="New TWEAKED version'},
+        {"id": "tweaked-smart-status-echo", "enabled": True, "name": "Echo of screen state command (hidden by Tweaked)",
+         "type": "contains", "value": "SMART_STATUS MODE="},
+        {"id": "tweaked-smart-status-state", "enabled": True, "name": "Screen state repeat line (hidden by Tweaked)",
+         "type": "contains", "value": "SMART_STATUS state updated"}]
+
+    def released(self, **changes):
+        """The released list; changes: {id with _ for -: {field: value}}."""
+        return [dict(f, **changes.get(f["id"].replace("-", "_"), {})) for f in self.RELEASED]
+
+    def migrate(self, saved):
+        return install.fluidd_console_filters_with(json.dumps(saved), self.shipped())
+
+    def test_shipped_filters_are_named_in_plain_words(self):
+        filters = self.shipped()
+        self.assertEqual([(f["id"], f["name"]) for f in filters], [
+            ("tweaked-timelapse-frame", "Hide timelapse info"),
+            ("tweaked-smart-status-echo", "Hide screen and light status"),
+            ("tweaked-save-settings", "Hide settings saved by the screen"),
+            ("tweaked-ai-code", "Hide AI status codes"),
+            ("tweaked-notify-echo", "Hide phone message commands"),
+            ("tweaked-update-echo", "Hide update notice commands"),
+            ("tweaked-prompt-lines", "Hide pop-up window commands")])
+
+    def test_shipped_module_hides_the_noise_and_keeps_the_readable_lines(self):
+        filters = self.shipped()
         # Fluidd tests the raw text of an entry; the "$ " in front of a command is added only when the line is drawn
-        self.assertTrue(hidden("SMART_STATUS MODE=1 SCREEN=0"))
-        self.assertTrue(hidden("// SMART_STATUS state updated: MODE=1, SCREEN=0, TIMELAPSE=1"))
-        self.assertFalse(hidden("// Light sync: screen OFF, standby, AI=1, timelapse=1 -> LIGHT=OFF"))
-        self.assertFalse(hidden("!! New TWEAKED version 1.4.0 (currently 1.3.1). Download and install with the help of a computer."))
+        noise = {
+            "tweaked-timelapse-frame": (
+                "_SET_GCODE_VARIABLE MACRO=TIMELAPSE_TAKE_FRAME VARIABLE=takingframe VALUE=False",
+                "SMART_STATUS TIMELAPSE=1",
+                "_SET_TIMELAPSE_SETUP  ENABLE=True VERBOSE=False PARK_ENABLE=False",
+                "HYPERLAPSE ACTION=STOP"),
+            "tweaked-smart-status-echo": (
+                "SMART_STATUS MODE=1 SCREEN=0",
+                "// SMART_STATUS state updated: MODE=1, SCREEN=0, TIMELAPSE=1",
+                "// Light sync: screen OFF, standby, AI=1, timelapse=1 -> LIGHT=OFF"),
+            "tweaked-save-settings": (
+                "SAVE_VARIABLE VARIABLE=beep VALUE=1",
+                "SAVE_VARIABLE VARIABLE=enable_polar_cooler VALUE=1",
+                "SAVE_VARIABLE VARIABLE=box_count VALUE=0",
+                "SAVE_VARIABLE VARIABLE=enable_pre_print_model_check VALUE=1"),
+            "tweaked-ai-code": ("SAVE_VARIABLE VARIABLE=qdc_ai_error_code VALUE='\"noodle=0 status=0\"'",),
+            "tweaked-notify-echo": ('RUN_SHELL_COMMAND CMD=q2_notify PARAMS="--tsv x"',),
+            "tweaked-update-echo": (
+                'RESPOND TYPE=error MSG="New TWEAKED version 1.4.0 (currently 1.3.1). Download."',
+                "!! New TWEAKED version 1.4.0 (currently 1.3.1). Download and install with the help of a computer.",
+                'RESPOND MSG="Tweaked update: version 1.4.0 is ready (currently 1.3.1). Download."'),
+            "tweaked-prompt-lines": (
+                'RESPOND TYPE=command MSG="action:prompt_begin Tweaked update"',
+                "// action:prompt_show")}
+        for ident, lines in noise.items():
+            for line in lines:  # each line is hidden by exactly the filter whose name says so
+                self.assertEqual([f["id"] for f in filters if self.hides(f, line)], [ident], line)
+        for readable in ("echo: Tweaked update: version 1.4.0 is ready (currently 1.3.1). Download and install.",
+                         "echo: Tweaked update 1.4.0: downloading...",
+                         "!! Tweaked update: not while a heater is on.",
+                         "!! Maintenance reminder: time to clean and oil the X/Y rails (every 100 h of printing).",
+                         "echo: Idle timeout: turning off heaters",
+                         "TWEAKED_UPDATE_CHECK",
+                         "SAVE_VARIABLE VARIABLE=color_slot0 VALUE=1",
+                         "SAVE_VARIABLE VARIABLE=enable_box VALUE=0",
+                         "SAVE_VARIABLE VARIABLE=beeper VALUE=0",
+                         "// PEI foreign object check: nothing found",
+                         "echo: Timelapse is on: layer 20/320"):
+            self.assertEqual([f["name"] for f in filters if self.hides(f, readable)], [], readable)
+
+    def test_the_released_list_becomes_the_plain_one(self):
+        out = self.migrate(self.released())
+        self.assertEqual([f["id"] for f in out], [
+            "tweaked-timelapse-frame", "tweaked-ai-code", "tweaked-notify-echo", "tweaked-update-echo",
+            "tweaked-smart-status-echo", "tweaked-save-settings", "tweaked-prompt-lines"])
+        wanted = {w["id"]: w for w in self.shipped()}
+        for f in out:
+            w = wanted[f["id"]]
+            self.assertEqual(f, {"id": w["id"], "enabled": True, "name": w["name"],
+                                 "type": w.get("type", "contains"), "value": w["value"]})
+        self.assertIsNone(self.migrate(out))  # second run: nothing to do
+
+    def test_a_switched_off_filter_stays_off_through_the_change(self):
+        out = {f["id"]: f for f in self.migrate(self.released(tweaked_update_echo={"enabled": False}))}
+        self.assertFalse(out["tweaked-update-echo"]["enabled"])
+        self.assertTrue(out["tweaked-timelapse-frame"]["enabled"])
+
+    def test_two_filters_put_together_are_off_only_when_both_were_off(self):
+        off = {"enabled": False}
+        for changes, expected in (({"tweaked_smart_status_echo": off, "tweaked_smart_status_state": off}, False),
+                                  ({"tweaked_smart_status_echo": off}, True),
+                                  ({"tweaked_smart_status_state": off}, True)):
+            out = {f["id"]: f for f in self.migrate(self.released(**changes))}
+            self.assertEqual(out["tweaked-smart-status-echo"]["enabled"], expected, changes)
+            self.assertNotIn("tweaked-smart-status-state", out)
+
+    def test_a_filter_the_user_rewrote_is_not_taken_away(self):
+        mine = {"value": "my own text"}
+        out = {f["id"]: f for f in self.migrate(self.released(tweaked_smart_status_state=mine))}
+        self.assertEqual(out["tweaked-smart-status-state"]["value"], "my own text")
+        out = {f["id"]: f for f in self.migrate(self.released(tweaked_smart_status_echo=mine))}
+        self.assertEqual((out["tweaked-smart-status-echo"]["value"], out["tweaked-smart-status-echo"]["type"]),
+                         ("my own text", "contains"))
+        self.assertEqual(out["tweaked-smart-status-state"]["value"], "SMART_STATUS state updated")
+
+    def test_install_migrates_and_uninstall_brings_the_old_list_back(self):
+        p = FakePrinter({})
+        p.db[self.KEY] = json.dumps(self.RELEASED)
+        mods = [{"id": "filters", "order": 1, "files": {},
+                 "actions": [["fluidd-console-filters", json.dumps(self.shipped())]]}]
+        backup = install.do_install(p, mods, [], "h", backups=self.tmp)
+        self.assertEqual(len(json.loads(p.db[self.KEY])), 7)
+        self.assertEqual(install.pending_actions(p, mods, []), [])
+        install.do_uninstall(p, backup)
+        self.assertEqual(json.loads(p.db[self.KEY]), self.RELEASED)
+
+    def test_a_fresh_printer_gets_the_plain_list_without_helper_keys(self):
+        out = install.fluidd_console_filters_with(None, self.shipped())
+        self.assertEqual([f["name"] for f in out], [f["name"] for f in self.shipped()])
+        for f in out:
+            self.assertEqual(sorted(f), ["enabled", "id", "name", "type", "value"])
+            self.assertTrue(f["enabled"])
+        self.assertEqual(sorted({f["type"] for f in out}), ["contains", "expression"])
 
     def test_old_label_is_refreshed_but_the_switch_and_value_stay_the_users(self):
         old = [{"id": "tweaked-ai-code", "enabled": False, "name": "Old label", "type": "contains", "value": "mine"},

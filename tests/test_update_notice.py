@@ -129,16 +129,20 @@ class AnnounceTest(Case):
     def test_newer_release_is_announced_to_screen_and_phone(self):
         n = self.notice()
         self.assertEqual(self.due(n), "announced")
-        self.assertEqual(len(self.fake.scripts), 2)
-        self.assertIn("RESPOND TYPE=error", self.fake.scripts[0])
+        self.assertEqual(len(self.fake.scripts), 3)
+        self.assertIn("RESPOND TYPE=error", self.fake.scripts[0])  # makes the window on the printer screen
         self.assertIn("New TWEAKED version 1.4.0 (currently 1.3.1)", self.fake.scripts[0])
-        self.assertIn("RUN_SHELL_COMMAND CMD=q2_notify", self.fake.scripts[1])
-        self.assertIn("New TWEAKED version 1.4.0", self.fake.scripts[1])
+        # the console gets a plain line: red there is for errors only, and an update is none
+        self.assertTrue(self.fake.scripts[1].startswith('RESPOND MSG="Tweaked update: version 1.4.0 is ready'))
+        self.assertNotIn("TYPE=", self.fake.scripts[1])
+        self.assertNotIn("New TWEAKED version", self.fake.scripts[1])  # the filter hides that text, not this line
+        self.assertIn("RUN_SHELL_COMMAND CMD=q2_notify", self.fake.scripts[2])
+        self.assertIn("New TWEAKED version 1.4.0", self.fake.scripts[2])
 
     def test_no_phone_message_without_the_phone_module(self):
         self.fake.objects = ["print_stats"]
         self.assertEqual(self.due(self.notice()), "announced")
-        self.assertEqual(len(self.fake.scripts), 1)
+        self.assertEqual(len(self.fake.scripts), 2)  # the red line for the screen and the plain line for the console
 
     def test_once_per_version_even_after_a_restart_of_the_service(self):
         self.assertEqual(self.due(self.notice()), "announced")
@@ -200,7 +204,8 @@ class FromFluiddTest(Case):
         offered = []
         updater.offer("1.4.0", (1, 3, 1), respond=offered.append)
         self.due(self.notice())
-        self.assertEqual(self.window(), offered)
+        # the same window, plus one sentence that says what closing it means
+        self.assertEqual([w for w in self.window() if "If you close this window" not in w], offered)
 
     def test_a_release_without_a_bundle_still_asks_for_the_computer(self):
         self.fake.release["assets"] = self.fake.release["assets"][:2]
@@ -222,9 +227,9 @@ OPENED = ("2026-12-02 10:29:30,996 [websockets.py:open()] - Websocket Opened: ID
 
 
 class WindowOnOpenTest(Case):
-    """A window that only appears at the moment of the check is lost when nobody has Fluidd open then. So the window is
-    shown again when somebody opens Fluidd (Moonraker's log says so): at most twice for a release, never within
-    MIN_GAP of the last one; after that only the red console line remains."""
+    """The window in Fluidd is opened TWICE at most per release, all causes together: with the announcement, and once
+    more either when somebody opens Fluidd again (Moonraker's log says so) or with the second announcement a day later.
+    Never within MIN_GAP of the last one. Fluidd itself brings back a window nobody closed when the page is loaded."""
 
     def setUp(self):
         super().setUp()
@@ -233,35 +238,49 @@ class WindowOnOpenTest(Case):
         self.fake.release = bundle("1.4.0")
         self.fake.objects = ["print_stats", "gcode_macro TWEAKED_UPDATE"]
         self.wall = [1000.0]
-        self.n = self.m.Notice(self.fake.release_url, self.fake.moonraker, self.dir, moonraker_log=self.log,
-                               wall=lambda: self.wall[0])
+        self.n = self.mk()
         self.assertEqual(self.due(self.n), "announced")
+        self.first = list(self.fake.scripts)
         self.fake.scripts.clear()
 
-    def visit(self, seconds_later=0, line=IDENTIFY):
-        self.wall[0] += seconds_later
+    def mk(self):
+        return self.m.Notice(self.fake.release_url, self.fake.moonraker, self.dir, moonraker_log=self.log,
+                             wall=lambda: self.wall[0])
+
+    def visit(self, seconds_later=None, line=IDENTIFY):
+        """Somebody opens Fluidd; by default long enough after the last window."""
+        self.wall[0] += self.m.MIN_GAP + 1 if seconds_later is None else seconds_later
         with open(self.log, "a", encoding="utf-8") as f:
             f.write(line)
 
-    def watch(self, now=0):
+    def watch(self, now=0, n=None):
         """Look at the log, then let the settle time pass and look again (what the loop does)."""
-        first = self.n.watch(now)
-        return first if first != "settling" else self.n.watch(now + self.m.SETTLE + 1)
+        n = n or self.n
+        first = n.watch(now)
+        return first if first != "settling" else n.watch(now + self.m.SETTLE + 1)
 
     def windows(self):
         return [s for s in self.fake.scripts if "prompt_begin" in s]
+
+    def test_the_window_of_the_announcement_is_the_first_of_the_two(self):
+        text = " ".join(self.first)
+        self.assertIn("Install|TWEAKED_UPDATE CONFIRM=YES", text)
+        self.assertIn("one more reminder", text)
+        self.assertEqual(json.loads((self.dir / "offer.json").read_text(encoding="utf-8"))["shown"], 1)
 
     def test_old_log_lines_do_not_count_and_nothing_happens_without_a_visit(self):
         self.assertEqual(self.watch(), "no-client")
         self.assertEqual(self.windows(), [])
 
-    def test_a_visit_shows_the_window_with_install_and_the_reminder_text(self):
+    def test_a_later_visit_shows_the_last_reminder_and_then_nothing_any_more(self):
         self.visit()
         self.assertEqual(self.watch(), "shown")
-        self.assertEqual(len(self.windows()), 1)
         text = " ".join(self.fake.scripts)
+        self.assertIn("Last reminder", text)
         self.assertIn("Install|TWEAKED_UPDATE CONFIRM=YES", text)
-        self.assertIn("one more time", text)  # the first window says it will come back once
+        self.visit()
+        self.assertEqual(self.watch(100), "limit")
+        self.assertEqual(len(self.windows()), 1)  # one here, one with the announcement: two
 
     def test_the_window_waits_a_moment_so_fluidd_is_listening(self):
         self.visit()
@@ -269,35 +288,49 @@ class WindowOnOpenTest(Case):
         self.assertEqual(self.windows(), [])
         self.assertEqual(self.n.watch(self.m.SETTLE + 1), "shown")
 
-    def test_second_visit_shows_the_last_reminder_and_the_third_nothing(self):
-        self.visit()
-        self.assertEqual(self.watch(), "shown")
-        self.visit(self.m.MIN_GAP + 1)
-        self.assertEqual(self.watch(100), "shown")
-        self.assertIn("Last reminder", " ".join(self.fake.scripts[len(self.fake.scripts) // 2:]))
-        self.visit(self.m.MIN_GAP + 1)
-        self.assertEqual(self.watch(200), "limit")
-        self.assertEqual(len(self.windows()), 2)
-
     def test_a_reconnect_soon_after_a_window_does_not_use_up_the_second_one(self):
+        self.visit(30)  # a phone waking up
+        self.assertEqual(self.watch(), "gap")
+        self.assertEqual(self.windows(), [])
+        self.assertEqual(self.watch(100), "no-client")  # that visit is done with
+        self.visit()
+        self.assertEqual(self.watch(200), "shown")
+
+    def test_the_second_announcement_brings_no_third_window(self):
         self.visit()
         self.assertEqual(self.watch(), "shown")
-        self.visit(30)  # a phone waking up
-        self.assertEqual(self.watch(100), "gap")
+        self.fake.scripts.clear()
+        self.wall[0] += 24 * 3600
+        self.assertEqual(self.n.step(self.n.next_fetch + 1), "announced")
+        self.assertEqual(self.windows(), [])  # screen, console and phone still say it
+        self.assertTrue(any("TYPE=error" in s for s in self.fake.scripts))
+
+    def test_the_second_announcement_opens_the_second_window_when_nobody_visited(self):
+        self.wall[0] += 24 * 3600
+        self.assertEqual(self.n.step(self.n.next_fetch + 1), "announced")
         self.assertEqual(len(self.windows()), 1)
-        # the visit counted as seen: a later reconnect-free moment shows nothing by itself
-        self.assertEqual(self.watch(200), "no-client")
+        self.assertIn("Last reminder", " ".join(self.fake.scripts))
+        self.visit()
+        self.assertEqual(self.watch(100), "limit")
 
     def test_the_count_survives_a_restart_of_the_service(self):
+        again = self.mk()
         self.visit()
-        self.assertEqual(self.watch(), "shown")
-        again = self.m.Notice(self.fake.release_url, self.fake.moonraker, self.dir, moonraker_log=self.log,
-                              wall=lambda: self.wall[0])
-        self.visit(self.m.MIN_GAP + 1)
-        self.assertEqual(again.watch(0), "settling")
-        self.assertEqual(again.watch(self.m.SETTLE + 1), "shown")
-        self.visit(self.m.MIN_GAP + 1)
-        self.assertEqual(again.watch(100), "limit")
+        self.assertEqual(self.watch(0, again), "shown")
+        again = self.mk()
+        self.visit()
+        self.assertEqual(self.watch(100, again), "limit")
+
+    def test_nothing_on_a_visit_before_the_release_was_announced(self):
+        (self.dir / "offer.json").unlink()
+        (self.dir / "announced").unlink()
+        self.fake.print_state = "printing"
+        n = self.mk()
+        self.assertEqual(self.due(n), "busy")
+        self.fake.print_state = "standby"
+        self.visit()
+        self.assertEqual(self.watch(0, n), "no-offer")
+        self.assertEqual(self.windows(), [])
 
     def test_installed_or_newer_than_the_offer_means_no_window(self):
         (self.dir / "VERSION").write_text("1.4.0\n", encoding="utf-8")
@@ -309,11 +342,13 @@ class WindowOnOpenTest(Case):
         self.visit()
         self.assertEqual(self.watch(), "shown")
         self.fake.release = bundle("1.4.1")
-        self.assertEqual(self.n.step(self.n.next_fetch + 1), "announced")
         self.fake.scripts.clear()
-        self.visit(self.m.MIN_GAP + 1)
-        self.assertEqual(self.watch(), "shown")
-        self.assertIn("one more time", " ".join(self.fake.scripts))
+        self.assertEqual(self.n.step(self.n.next_fetch + 1), "announced")
+        self.assertIn("one more reminder", " ".join(self.fake.scripts))
+        self.fake.scripts.clear()
+        self.visit()
+        self.assertEqual(self.watch(100), "shown")
+        self.assertIn("Last reminder", " ".join(self.fake.scripts))
 
     def test_not_while_printing_and_the_visit_is_not_used_up(self):
         self.fake.print_state = "printing"
@@ -323,7 +358,7 @@ class WindowOnOpenTest(Case):
         self.visit(5)
         self.assertEqual(self.watch(100), "shown")
 
-    def test_without_the_updater_or_a_bundle_there_is_no_offer_and_no_window(self):
+    def test_without_the_updater_there_is_no_window(self):
         self.fake.objects = ["print_stats"]
         self.visit()
         self.assertEqual(self.watch(), "no-updater")
@@ -337,6 +372,7 @@ class WindowOnOpenTest(Case):
     def test_a_rotated_or_missing_log_is_survived(self):
         self.log.unlink()
         self.assertEqual(self.watch(), "no-client")
+        self.wall[0] += self.m.MIN_GAP + 1
         self.log.write_text(IDENTIFY, encoding="utf-8")  # the new file after the nightly rotation
         self.assertEqual(self.watch(), "shown")
 
@@ -345,12 +381,101 @@ class WindowOnOpenTest(Case):
         self.visit()
         self.assertEqual(self.watch(), "off")
 
-    def test_window_text_has_no_semicolon_quote_or_hash(self):
+    def test_window_text_has_no_semicolon_quote_or_hash_and_promises_no_red_line(self):
         for shown in (0, 1):
             for line in self.m.window(self.m.parse_version("1.4.0"), self.m.parse_version("1.3.1"), shown):
                 self.assertNotIn(";", line)
                 self.assertNotIn('"', line)
                 self.assertNotIn("#", line)
+                self.assertNotIn("red line", line)
+
+
+class RoundsTest(Case):
+    """Every release is announced twice at most (screen, console, phone): at once, and once more 24 hours later while it
+    is still not installed. Somebody who ignored both does not want it: silence until the next release."""
+
+    def setUp(self):
+        super().setUp()
+        self.wall = [10000.0]
+        self.mk = lambda: self.m.Notice(self.fake.release_url, self.fake.moonraker, self.dir, wall=lambda: self.wall[0])
+        self.n = self.mk()
+
+    def later(self, seconds, n=None):
+        self.wall[0] += seconds
+        n = n or self.n
+        return n.step(n.next_fetch + 1)
+
+    def test_a_second_announcement_comes_24_hours_after_the_first_and_says_it_is_the_last(self):
+        self.assertEqual(self.due(self.n), "announced")
+        first = list(self.fake.scripts)
+        self.assertNotIn("Last reminder", " ".join(first))
+        self.fake.scripts.clear()
+        self.assertEqual(self.later(self.m.CHECK_EVERY), "up-to-date")  # 12 hours: not yet
+        self.assertEqual(self.fake.scripts, [])
+        self.assertEqual(self.later(self.m.CHECK_EVERY), "announced")  # 24 hours
+        self.assertEqual(len(self.fake.scripts), len(first))  # the same channels again
+        self.assertIn("Last reminder", self.fake.scripts[0])
+        self.assertIn("Last reminder", self.fake.scripts[1])
+
+    def test_never_a_third_time_for_the_same_release(self):
+        self.assertEqual(self.due(self.n), "announced")
+        self.assertEqual(self.later(24 * 3600), "announced")
+        self.fake.scripts.clear()
+        for _ in range(6):  # three more days of checks
+            self.assertEqual(self.later(12 * 3600), "up-to-date")
+        self.assertEqual(self.fake.scripts, [])
+
+    def test_the_rounds_survive_a_restart_of_the_service(self):
+        self.assertEqual(self.due(self.n), "announced")
+        self.fake.scripts.clear()
+        again = self.mk()
+        self.assertEqual(self.later(3600, again), "up-to-date")  # one hour later, new process
+        self.assertEqual(self.later(24 * 3600, again), "announced")
+        again = self.mk()
+        self.fake.scripts.clear()
+        self.assertEqual(self.later(24 * 3600, again), "up-to-date")  # both rounds are used up
+        self.assertEqual(self.fake.scripts, [])
+
+    def test_a_new_release_starts_two_new_rounds(self):
+        self.assertEqual(self.due(self.n), "announced")
+        self.assertEqual(self.later(24 * 3600), "announced")
+        self.fake.release["tag_name"] = "v1.4.1"
+        self.fake.scripts.clear()
+        self.assertEqual(self.later(3600), "announced")
+        self.assertNotIn("Last reminder", " ".join(self.fake.scripts))
+        self.assertEqual(self.later(24 * 3600), "announced")
+        self.assertIn("Last reminder", self.fake.scripts[-3] + self.fake.scripts[-2])
+
+    def test_installed_in_between_means_no_second_round(self):
+        self.assertEqual(self.due(self.n), "announced")
+        (self.dir / "VERSION").write_text("1.4.0" + chr(10), encoding="utf-8")
+        self.fake.scripts.clear()
+        self.assertEqual(self.later(24 * 3600), "up-to-date")
+        self.assertEqual(self.fake.scripts, [])
+
+    def test_the_second_round_waits_for_the_end_of_a_print(self):
+        self.assertEqual(self.due(self.n), "announced")
+        self.fake.scripts.clear()
+        self.fake.print_state = "printing"
+        self.assertEqual(self.later(24 * 3600), "busy")
+        self.fake.print_state = "standby"
+        self.assertEqual(self.n.step(self.n.next_busy + 1), "announced")
+        self.assertIn("Last reminder", self.fake.scripts[0])
+
+    def test_a_state_from_the_older_version_counts_as_one_round_done(self):
+        # 1.4.3 and before wrote only the file "announced"
+        (self.dir / "announced").write_text("1.4.0" + chr(10), encoding="utf-8")
+        self.assertEqual(self.due(self.n), "up-to-date")  # no new first round for the same release
+        self.assertEqual(self.later(24 * 3600), "announced")
+        self.assertIn("Last reminder", self.fake.scripts[0])
+
+    def test_the_last_reminder_text_has_no_semicolon_quote_or_hash(self):
+        for last in (False, True):
+            for can in (False, True):
+                text = self.m.message((1, 4, 0), (1, 3, 1), can, last)
+                for bad in (";", '"', "#"):
+                    self.assertNotIn(bad, text)
+        self.assertIn("Last reminder", self.m.message((1, 4, 0), (1, 3, 1), True, True))
 
 
 class SafetyTest(Case):

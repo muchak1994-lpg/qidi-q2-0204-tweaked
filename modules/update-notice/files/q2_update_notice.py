@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 muchak1994-lpg (QIDI Q2 02.04 Tweaked) - with Claude (Anthropic) and Codex "Stefan" (OpenAI)
 """update-notice: every 12 hours asks GitHub for the latest release of this project and, when it is newer than the version
-installed on the printer, shows ONE message per release (red line in the Fluidd console, the window on the printer screen
-and, when phone-notifications is installed, a phone message). It never downloads or installs anything. With the
-self-update module and a release that carries an update bundle, it also opens a window in Fluidd with an Install button
-(which runs the update module's own command, after the owner's click).
+installed on the printer, announces it twice at most (at once and about a day later): the window on the printer screen, a
+plain line in the Fluidd console and, when phone-notifications is installed, a phone message. It never downloads or
+installs anything. With the self-update module and a release that carries an update bundle, Fluidd also gets a window with
+an Install button (which runs the update module's own command, after the owner's click), twice at most per release.
 
 What leaves the printer: one HTTPS GET of the public "latest release" address (User-Agent "q2-update-notice"), nothing else.
 The message is only built from a tag that is plain digits (x.y.z), so nothing from the internet reaches a G-code line.
@@ -35,7 +35,9 @@ WATCH_SECONDS = 2        # how often the Moonraker log is looked at for somebody
 MOONRAKER_LOG = "/home/qidi/printer_data/logs/moonraker.log"
 SETTLE = 4               # seconds between "somebody opened Fluidd" and the window (Fluidd must be listening)
 MIN_GAP = 600            # seconds: a page that reconnects soon after a window does not use up the next one
-MAX_SHOWS = 2            # windows per release when Fluidd is opened; after that only the red console line
+MAX_SHOWS = 2            # windows in Fluidd per release, whatever opened them: the announcement or a visit
+MAX_ROUNDS = 2           # announcements (screen, console, phone) per release: at once and once more
+ROUND_GAP = 24 * 3600 - 900  # the second one comes about a day after the first (checks are 12 h apart: a little slack)
 
 _TAG = re.compile(r"^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})$")
 
@@ -52,26 +54,38 @@ def text_of(version):
     return ".".join(str(x) for x in version)
 
 
-def message(latest, current, can_update=False):
+def message(latest, current, can_update=False, last=False):
+    """The text of the window on the printer screen and of the phone message (a Fluidd console filter hides the red
+    console copy of it: see console_line). No semicolon, quote or hash: QIDI's Klipper cuts a G-code line there."""
     if can_update:  # the self-update module is installed and the release carries an update bundle
-        return ("New TWEAKED version %s (currently %s). Open Fluidd and press Install in the window, or run "
+        text = ("New TWEAKED version %s (currently %s). Open Fluidd and press Install in the window, or run "
                 "TWEAKED_UPDATE_CHECK." % (text_of(latest), text_of(current)))
-    return ("New TWEAKED version %s (currently %s). Download and install with the help of a computer."
-            % (text_of(latest), text_of(current)))
+    else:
+        text = ("New TWEAKED version %s (currently %s). Download and install with the help of a computer."
+                % (text_of(latest), text_of(current)))
+    return text + (" Last reminder." if last else "")
+
+
+def console_line(latest, current, can_update=False, last=False):
+    """The line for Fluidd's console: a plain one. Red there is for errors, and an update is not one. It must not
+    contain the words of the red copy ('New TWEAKED version'), which the console filter hides."""
+    how = ("Open Fluidd and press Install in the window, or run TWEAKED_UPDATE_CHECK." if can_update
+           else "Download and install with the help of a computer.")
+    return "Tweaked update: version %s is ready (currently %s). %s%s" % (
+        text_of(latest), text_of(current), how, " Last reminder." if last else "")
 
 
 def window(latest, current, shown=None):
     """The question in Fluidd's window with two buttons: the same one the updater opens (q2_update.offer).
-    shown = how many times the window has been opened for this release when somebody opened Fluidd (0 = the first
-    time): the text then says what happens when it is closed. No semicolon, quote or hash in any line: QIDI's Klipper
-    cuts a G-code line there."""
+    shown = how many windows this release has had already (0 = this is the first): the text then says what happens
+    when it is closed. No semicolon, quote or hash in any line: QIDI's Klipper cuts a G-code line there."""
     lines = ['action:prompt_begin Tweaked update',
              'action:prompt_text New version %s is ready (you have %s). Install it now? The printer must be idle.'
              % (text_of(latest), text_of(current))]
     if shown == 0:
-        lines.append('action:prompt_text If you close this window it comes back one more time when you open Fluidd again.')
+        lines.append('action:prompt_text If you close this window you get one more reminder, then no more.')
     elif shown is not None:
-        lines.append('action:prompt_text Last reminder. After this only the red line in the console stays. '
+        lines.append('action:prompt_text Last reminder. After this there are no more windows for this version. '
                      'TWEAKED_UPDATE_CHECK opens this window again any time.')
     return lines + ['action:prompt_button Install|TWEAKED_UPDATE CONFIRM=YES|primary',
                     'action:prompt_footer_button Not now|TWEAKED_UPDATE_LATER',
@@ -154,9 +168,16 @@ class Notice:
         return self.has_object("gcode_macro _TWEAKED_NOTIFY")
 
     def announce(self, latest, current):
+        offer = self._offer()
+        last = bool(offer and offer["version"] == latest and offer["rounds"] >= 1)  # this is the second round
         can_update = self.bundle and self.has_object("gcode_macro TWEAKED_UPDATE")
-        text = message(latest, current, can_update)
+        text = message(latest, current, can_update, last)
+        # the red 'error' line is what makes the window on the printer screen (the console filter hides its copy there)
         _post_script(self.moonraker, 'RESPOND TYPE=error MSG="%s"' % text)  # raises: nothing is marked as done
+        try:
+            _post_script(self.moonraker, 'RESPOND MSG="%s"' % console_line(latest, current, can_update, last))
+        except Exception:
+            pass  # the screen and the phone are the news; the console line is a bonus
         try:
             if self.has_phone_module():
                 t = "\t"
@@ -164,37 +185,63 @@ class Notice:
                              % (t, text, t, t * 6))
         except Exception:
             pass  # the phone message is a bonus; the screen already got the news
-        if can_update:
+        if offer is None or offer["version"] != latest:
+            offer = None
+        shown = offer["shown"] if offer else None
+        windows = 0
+        if can_update and (shown is None or shown < MAX_SHOWS):
             try:
-                for line in window(latest, current):
-                    _post_script(self.moonraker, 'RESPOND TYPE=command MSG="%s"' % line)
+                self._open_window(latest, current, shown)
+                windows = 1
             except Exception:
-                pass  # the red line says what to do
+                pass  # the console line says what to do
         (self.dir / "announced").write_text(text_of(latest) + "\n", encoding="utf-8")
+        if offer is not None:
+            now = self.wall()
+            self._save_offer(dict(offer, rounds=offer["rounds"] + 1, round_at=now, shown=offer["shown"] + windows,
+                                  last=now if windows else offer["last"]))
+
+    def _open_window(self, latest, current, shown):
+        for line in window(latest, current, shown):
+            _post_script(self.moonraker, 'RESPOND TYPE=command MSG="%s"' % line)
 
     # --- the window when somebody opens Fluidd --------------------------------------------------------------------
     def _offer(self):
-        """{'version': (X, Y, Z), 'shown': n, 'last': seconds} of the release that can be installed from Fluidd, or None."""
+        """What waits to be installed: {'version': (X, Y, Z), 'bundle': can it be installed from Fluidd, 'shown': windows
+        shown when somebody opened Fluidd, 'last': when (seconds), 'rounds': announcements made, 'round_at': when}, or
+        None. The file of the older version (no 'rounds') counts one round as done when it announced this release."""
         try:
             data = json.loads((self.dir / "offer.json").read_text(encoding="utf-8"))
             version = parse_version(data["version"])
-            return {"version": version, "shown": int(data["shown"]), "last": float(data["last"])} if version else None
+            if not version:
+                return None
+            rounds = data.get("rounds")
+            if rounds is None:
+                rounds = 1 if self._read("announced") == text_of(version) else 0
+            return {"version": version, "shown": int(data["shown"]), "last": float(data["last"]),
+                    "rounds": int(rounds), "round_at": float(data.get("round_at") or self.wall()),
+                    "bundle": bool(data.get("bundle", True))}
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
-    def _save_offer(self, version, shown, last):
-        body = json.dumps({"version": text_of(version), "shown": shown, "last": last})
+    def _save_offer(self, offer):
+        body = json.dumps({"version": text_of(offer["version"]), "bundle": offer["bundle"], "shown": offer["shown"],
+                           "last": offer["last"], "rounds": offer["rounds"], "round_at": offer["round_at"]})
         tmp = self.dir / "offer.json.tmp"
         tmp.write_text(body + "\n", encoding="utf-8")
         tmp.replace(self.dir / "offer.json")
 
     def _remember_offer(self, found, current):
-        """After a look at GitHub: keep the count of windows while the same release waits, start it for a new one,
-        forget it when there is nothing to install from Fluidd."""
+        """After a look at GitHub: keep the counts while the same release waits, start them for a new one, forget them
+        when nothing newer waits."""
         old = self._offer()
-        if found is not None and found > current and self.bundle:
+        if found is not None and found > current:
             if old is None or old["version"] != found:
-                self._save_offer(found, 0, 0.0)
+                done = self._read("announced") == text_of(found)  # announced by the older version of this program
+                self._save_offer({"version": found, "bundle": self.bundle, "shown": 0, "last": 0.0,
+                                  "rounds": 1 if done else 0, "round_at": self.wall() if done else 0.0})
+            elif old["bundle"] != self.bundle:
+                self._save_offer(dict(old, bundle=self.bundle))
         elif old is not None:
             try:
                 (self.dir / "offer.json").unlink()
@@ -230,13 +277,14 @@ class Notice:
         return sum(1 for line in text.splitlines() if "Client Identified" in line and "Type: web" in line)
 
     def watch(self, now):
-        """Called every few seconds. Somebody opened Fluidd while a release waits: open the window (twice at most per
-        release, never closer than MIN_GAP to the last one, never during a print). Returns what happened."""
+        """Called every few seconds. Somebody opened Fluidd while an announced release waits: open the window, if it has
+        not had its two (never closer than MIN_GAP to the last one, never during a print). Returns what happened."""
         if (self.dir / "disabled").exists():
             return "off"
         offer = self._offer()
         installed = self.installed()
-        if offer is None or installed is None or offer["version"] <= installed:
+        if (offer is None or installed is None or offer["version"] <= installed or not offer["bundle"]
+                or offer["rounds"] < 1):  # not announced yet (a print was running): the announcement comes first
             self._visits()
             self.show_at = None
             return "no-offer"
@@ -257,9 +305,8 @@ class Notice:
             return "settling"
         self.show_at = None
         try:
-            for line in window(offer["version"], installed, offer["shown"]):
-                _post_script(self.moonraker, 'RESPOND TYPE=command MSG="%s"' % line)
-            self._save_offer(offer["version"], offer["shown"] + 1, self.wall())
+            self._open_window(offer["version"], installed, offer["shown"])
+            self._save_offer(dict(offer, shown=offer["shown"] + 1, last=self.wall()))
         except Exception:
             return "show-failed"
         return "shown"
@@ -284,8 +331,13 @@ class Notice:
                 return "fetch-failed"
             self.next_fetch = now + CHECK_EVERY
             self._remember_offer(found, current)
-            if found is None or found <= current or text_of(found) == self._read("announced"):
+            if found is None or found <= current:
                 return "up-to-date"
+            offer = self._offer()
+            if offer is None or offer["rounds"] >= MAX_ROUNDS:
+                return "up-to-date"  # told twice: whoever ignored both does not want it
+            if offer["rounds"] >= 1 and self.wall() - offer["round_at"] < ROUND_GAP:
+                return "up-to-date"  # the second round comes about a day after the first
             self.pending = found
         if now < self.next_busy:
             return "waiting"
