@@ -14,6 +14,9 @@
   "/usr/local/lib/q2-update/local_printer.py": {
    "source": "../../tools/local_printer.py"
   },
+  "/usr/local/lib/q2-update/console_filters.py": {
+   "source": "../../tools/console_filters.py"
+  },
   "/usr/local/lib/q2-update/install.py": {
    "source": "../../tools/install.py"
   },

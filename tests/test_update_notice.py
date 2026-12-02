@@ -12,6 +12,7 @@ import json
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -39,6 +40,9 @@ class Fake:
         self.scripts = []
         self.hits = []
         self.gcode_status = 200
+        self.filters = None  # Fluidd's saved console filters; None = no such entry in Moonraker's database
+        self.db_status = 200
+        self.db_writes = []
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -61,6 +65,10 @@ class Fake:
                     return self._send(200, {"result": {"objects": fake.objects}})
                 if self.path.startswith("/printer/objects/query"):
                     return self._send(200, {"result": {"status": {"print_stats": {"state": fake.print_state}}}})
+                if self.path.startswith("/server/database/item?namespace=fluidd&key=console.consoleFilters"):
+                    if fake.db_status != 200 or fake.filters is None:
+                        return self._send(fake.db_status if fake.db_status != 200 else 404, {})
+                    return self._send(200, {"result": {"value": fake.filters}})
                 self._send(404, {})
 
             def do_POST(self):
@@ -71,6 +79,11 @@ class Fake:
                     if fake.gcode_status == 200:
                         fake.scripts.append(body["script"])
                     return self._send(fake.gcode_status, {"result": "ok"})
+                if self.path == "/server/database/item":
+                    if fake.db_status == 200:
+                        fake.db_writes.append(body)
+                        fake.filters = body["value"]
+                    return self._send(fake.db_status, {"result": "ok"})
                 self._send(404, {})
 
         self.server = HTTPServer(("127.0.0.1", 0), H)
@@ -93,6 +106,9 @@ class Fake:
 class Case(unittest.TestCase):
     def setUp(self):
         self.m = load()
+        self.hour = 12  # tests do not depend on when they are run: see QuietHoursTest
+        self.real_hour = getattr(self.m, "local_hour", None)
+        self.m.local_hour = lambda: self.hour
         self.fake = Fake()
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
@@ -551,6 +567,143 @@ class SafetyTest(Case):
         self.assertEqual(self.fake.scripts, [])
 
 
+class ConsoleTidyTest(Case):
+    """The update from Fluidd does not run actions of modules without files, so it cannot change Fluidd's console
+    filters. This service is restarted by every update that changes it, and then turns the filters an earlier release
+    left behind into today's (once, only filters of this project, never while the update is still being checked)."""
+
+    RELEASED = [  # what releases up to 1.4.4 left in Fluidd's settings (read from a real printer, 2.12.2026)
+        {"id": "tweaked-timelapse-frame", "enabled": True, "name": "Echo of timelapse frame (hidden by Tweaked)",
+         "type": "contains", "value": "MACRO=TIMELAPSE_TAKE_FRAME VARIABLE=takingframe"},
+        {"id": "tweaked-ai-code", "enabled": True, "name": "Echo of AI status code (hidden by Tweaked)",
+         "type": "contains", "value": "VARIABLE=qdc_ai_error_code"},
+        {"id": "tweaked-notify-echo", "enabled": True, "name": "Echo of phone message command (hidden by Tweaked)",
+         "type": "contains", "value": "RUN_SHELL_COMMAND CMD=q2_notify"},
+        {"id": "tweaked-update-echo", "enabled": False,
+         "name": "Echo of update notice command (hidden by Tweaked; the red message stays)",
+         "type": "contains", "value": 'RESPOND TYPE=error MSG="New TWEAKED version'},
+        {"id": "tweaked-smart-status-echo", "enabled": True, "name": "Echo of screen state command (hidden by Tweaked)",
+         "type": "contains", "value": "SMART_STATUS MODE="},
+        {"id": "tweaked-smart-status-state", "enabled": True, "name": "Screen state repeat line (hidden by Tweaked)",
+         "type": "contains", "value": "SMART_STATUS state updated"}]
+    OWN = {"id": "mine", "enabled": True, "name": "Mine", "type": "contains", "value": "xyz"}
+
+    def setUp(self):
+        super().setUp()
+        sys.path.insert(0, str(ROOT / "tools"))  # on the printer console_filters.py lies next to the program
+        self.updater = self.dir / "updater"
+        self.updater.mkdir()
+        self.fake.filters = [dict(self.OWN)] + [dict(f) for f in self.RELEASED]
+
+    def tearDown(self):
+        sys.path.remove(str(ROOT / "tools"))
+        super().tearDown()
+
+    def tidy_notice(self):
+        return self.m.Notice(self.fake.release_url, self.fake.moonraker, self.dir,
+                             filters_file=MOD / "files" / "console_filters.json", update_state=self.updater)
+
+    def shipped(self):
+        return json.loads((MOD / "files" / "console_filters.json").read_text(encoding="utf-8"))
+
+    def test_filters_of_an_earlier_release_become_todays(self):
+        n = self.tidy_notice()
+        self.assertEqual(n.tidy_console(), "tidied")
+        self.assertEqual(len(self.fake.db_writes), 1)
+        self.assertEqual((self.fake.db_writes[0]["namespace"], self.fake.db_writes[0]["key"]),
+                         ("fluidd", "console.consoleFilters"))
+        saved = {f["id"]: f for f in self.fake.filters}
+        self.assertEqual(saved["mine"], self.OWN)
+        self.assertEqual(sorted(i for i in saved if i != "mine"), sorted(w["id"] for w in self.shipped()))
+        for w in self.shipped():
+            self.assertEqual((saved[w["id"]]["name"], saved[w["id"]]["value"]), (w["name"], w["value"]))
+        self.assertFalse(saved["tweaked-update-echo"]["enabled"])  # switched off by the user: stays off
+        before = len(self.fake.hits)
+        self.assertEqual(n.tidy_console(), "done")
+        self.assertEqual(len(self.fake.hits), before)  # once is enough: nothing is asked again
+
+    def test_nothing_of_ours_there_means_nothing_is_added(self):
+        for filters in (None, [], [dict(self.OWN)]):  # fluidd-console-filters was left out on this printer
+            self.fake.filters = filters
+            self.assertEqual(self.tidy_notice().tidy_console(), "nothing", filters)
+        self.assertEqual(self.fake.db_writes, [])
+
+    def test_todays_filters_are_left_alone_and_a_deleted_one_stays_deleted(self):
+        n = self.tidy_notice()
+        n.tidy_console()
+        self.fake.db_writes.clear()
+        self.fake.filters = [f for f in self.fake.filters if f["id"] != "tweaked-notify-echo"]
+        self.assertEqual(self.tidy_notice().tidy_console(), "nothing")
+        self.assertEqual(self.fake.db_writes, [])
+
+    def test_filters_the_user_rewrote_do_not_set_it_off(self):
+        self.fake.filters = [dict(f, value="my text %d" % i) for i, f in enumerate(self.RELEASED)]
+        self.assertEqual(self.tidy_notice().tidy_console(), "nothing")
+        self.assertEqual(self.fake.db_writes, [])
+
+    def test_waits_while_the_update_is_not_finished(self):
+        (self.updater / "pending.json").write_text("{}", encoding="utf-8")  # may still be taken back
+        n = self.tidy_notice()
+        self.assertEqual(n.tidy_console(), "later")
+        self.assertEqual(self.fake.db_writes, [])
+        (self.updater / "pending.json").unlink()
+        self.assertEqual(n.tidy_console(), "tidied")
+
+    def test_tries_again_when_moonraker_is_not_there_yet(self):
+        n = self.tidy_notice()
+        self.fake.db_status = 503
+        self.assertEqual(n.tidy_console(), "later")
+        self.fake.db_status = 200
+        self.assertEqual(n.tidy_console(), "tidied")
+
+    def test_without_the_list_nothing_happens(self):
+        n = self.m.Notice(self.fake.release_url, self.fake.moonraker, self.dir,
+                          filters_file=self.dir / "no-such.json", update_state=self.updater)
+        self.assertEqual(n.tidy_console(), "nothing")
+        self.assertEqual(self.fake.db_writes, [])
+
+
+class QuietHoursTest(Case):
+    """No news about a new release at night (20:00-7:00 by the printer's clock): it waits until the morning. Only this
+    notice: print messages from phone-notifications are another module."""
+
+    def test_nothing_is_said_at_night_and_it_comes_in_the_morning(self):
+        self.hour = 23
+        n = self.notice()
+        now = n.next_fetch + 1
+        self.assertEqual(n.step(now), "quiet")
+        self.assertEqual(self.fake.scripts, [])  # no screen window, no console line, no phone message
+        self.assertFalse((self.dir / "announced").exists())
+        self.assertTrue(any(path.startswith("/release") for _, path, _ in self.fake.hits))  # looking is silent
+        self.assertEqual(n.step(now + 60), "waiting")
+        self.hour = 7
+        self.assertEqual(n.step(now + self.m.BUSY_RETRY + 1), "announced")
+        self.assertIn("RUN_SHELL_COMMAND CMD=q2_notify", " ".join(self.fake.scripts))
+
+    def test_the_hours(self):
+        for hour, quiet in ((19, False), (20, True), (23, True), (0, True), (6, True), (7, False), (12, False)):
+            self.hour = hour
+            self.assertEqual(self.notice().is_quiet(), quiet, hour)
+
+    def test_the_second_announcement_waits_for_the_morning_too(self):
+        wall = [1000.0]
+        n = self.m.Notice(self.fake.release_url, self.fake.moonraker, self.dir, wall=lambda: wall[0])
+        self.assertEqual(self.due(n), "announced")
+        self.fake.scripts.clear()
+        wall[0] += 24 * 3600
+        self.hour = 21
+        self.assertEqual(n.step(n.next_fetch + 1), "quiet")
+        self.assertEqual(self.fake.scripts, [])
+        self.hour = 8
+        self.assertEqual(n.step(n.next_busy + 1), "announced")
+        self.assertIn("Last reminder", " ".join(self.fake.scripts))
+
+    def test_the_hour_is_the_printers_own_clock(self):
+        before = time.localtime().tm_hour
+        got = self.real_hour()
+        self.assertIn(got, (before, time.localtime().tm_hour))
+
+
 class ModuleTest(unittest.TestCase):
     def test_version_file_matches_the_release(self):
         shipped = (MOD / "files" / "VERSION").read_text(encoding="utf-8").strip()
@@ -562,6 +715,8 @@ class ModuleTest(unittest.TestCase):
         self.assertTrue(m["default"])  # on for everyone; --skip update-notice leaves it out
         self.assertEqual(set(m["files"]), {
             "/usr/local/lib/q2-update-notice/q2_update_notice.py",
+            "/usr/local/lib/q2-update-notice/console_filters.py",
+            "/usr/local/lib/q2-update-notice/console_filters.json",
             "/usr/local/lib/q2-update-notice/VERSION",
             "/etc/systemd/system/q2-update-notice.service"})
         for spec in m["files"].values():
@@ -569,6 +724,19 @@ class ModuleTest(unittest.TestCase):
         service = (MOD / "files" / "q2-update-notice.service").read_text(encoding="utf-8")
         self.assertIn("q2_update_notice.py", service)
         self.assertNotIn("\r", service)
+
+    def test_the_printer_gets_the_same_filters_as_the_installer(self):
+        module = json.loads((ROOT / "modules" / "fluidd-console-filters" / "module.json").read_text(encoding="utf-8"))
+        shipped = json.loads((MOD / "files" / "console_filters.json").read_text(encoding="utf-8"))
+        self.assertEqual(shipped, json.loads(module["actions"][0][1]),
+                         "change modules/update-notice/files/console_filters.json together with fluidd-console-filters")
+
+    def test_the_updaters_installer_gets_the_filter_code_too(self):
+        m = json.loads((ROOT / "modules" / "self-update" / "module.json").read_text(encoding="utf-8"))
+        self.assertEqual(m["files"]["/usr/local/lib/q2-update/console_filters.py"],
+                         {"source": "../../tools/console_filters.py"})
+        compile((ROOT / "tools" / "console_filters.py").read_text(encoding="utf-8"), "console_filters.py", "exec",
+                dont_inherit=True)
 
     def test_script_is_python39_clean_and_has_no_secrets(self):
         src = SCRIPT.read_text(encoding="utf-8")

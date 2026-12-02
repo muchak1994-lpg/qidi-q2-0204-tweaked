@@ -7,9 +7,13 @@ plain line in the Fluidd console and, when phone-notifications is installed, a p
 installs anything. With the self-update module and a release that carries an update bundle, Fluidd also gets a window with
 an Install button (which runs the update module's own command, after the owner's click), twice at most per release.
 
+When it starts it also turns Fluidd console filters left by an earlier release of this project into today's (the update
+from Fluidd cannot do that itself); see Notice.tidy_console.
+
 What leaves the printer: one HTTPS GET of the public "latest release" address (User-Agent "q2-update-notice"), nothing else.
 The message is only built from a tag that is plain digits (x.y.z), so nothing from the internet reaches a G-code line.
-Never while a print runs or is paused, and when Moonraker does not answer that counts as "busy".
+Never while a print runs or is paused, and when Moonraker does not answer that counts as "busy". No announcement at night
+(20:00-7:00 by the printer's clock): it waits for the morning. This is about this notice only, not about print messages.
 Off switch: create the file "disabled" in the state folder (Q2_UPDATE_DIR, default /var/lib/q2-update-notice).
 Python 3.9, standard library only.
 """
@@ -29,10 +33,14 @@ USER_AGENT = "q2-update-notice"
 FIRST_DELAY = 300        # seconds after the service starts before the first look
 CHECK_EVERY = 12 * 3600  # one request every 12 hours
 RETRY_FETCH = 3600       # GitHub did not answer: try again in an hour
-BUSY_RETRY = 600         # a print is running (or Moonraker is silent): ask again in 10 minutes
+BUSY_RETRY = 600         # a print is running (or Moonraker is silent, or it is night): ask again in 10 minutes
+QUIET_FROM = 20          # no announcement from 20:00 ...
+QUIET_UNTIL = 7          # ... until 7:00, by the printer's clock
 LOOP_SECONDS = 10
 WATCH_SECONDS = 2        # how often the Moonraker log is looked at for somebody opening Fluidd
 MOONRAKER_LOG = "/home/qidi/printer_data/logs/moonraker.log"
+FILTERS_FILE = Path(__file__).with_name("console_filters.json")  # the project's console filters, as the installer has them
+UPDATE_STATE = "/var/lib/q2-update"  # self-update's folder: pending.json there = an update is not finished yet
 SETTLE = 4               # seconds between "somebody opened Fluidd" and the window (Fluidd must be listening)
 MIN_GAP = 600            # seconds: a page that reconnects soon after a window does not use up the next one
 MAX_SHOWS = 2            # windows in Fluidd per release, whatever opened them: the announcement or a visit
@@ -92,23 +100,33 @@ def window(latest, current, shown=None):
                     'action:prompt_show']
 
 
+def local_hour():
+    return time.localtime().tm_hour
+
+
 def _get_json(url, timeout):
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _post_script(moonraker, script):
-    body = json.dumps({"script": script}).encode("utf-8")
-    req = urllib.request.Request(moonraker + "/printer/gcode/script", data=body,
+def _post_json(url, body):
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
                                  headers={"Content-Type": "application/json", "User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=10) as resp:
         resp.read()
 
 
+def _post_script(moonraker, script):
+    _post_json(moonraker + "/printer/gcode/script", {"script": script})
+
+
 class Notice:
     def __init__(self, release_url=RELEASE_URL, moonraker=MOONRAKER, state_dir=STATE_DIR, clock=time.monotonic,
-                 moonraker_log=MOONRAKER_LOG, wall=time.time):
+                 moonraker_log=MOONRAKER_LOG, wall=time.time, filters_file=FILTERS_FILE, update_state=UPDATE_STATE):
+        self.filters_file = Path(filters_file)
+        self.update_state = Path(update_state)
+        self.tidied = False
         self.release_url = release_url
         self.moonraker = moonraker
         self.dir = Path(state_dir)
@@ -149,6 +167,10 @@ class Notice:
             assets = data.get("assets") if isinstance(data.get("assets"), list) else []
             self.bundle = names <= {a.get("name") for a in assets if isinstance(a, dict)}
         return found
+
+    def is_quiet(self):
+        hour = local_hour()
+        return hour >= QUIET_FROM or hour < QUIET_UNTIL
 
     def busy(self):
         try:
@@ -311,6 +333,42 @@ class Notice:
             return "show-failed"
         return "shown"
 
+    # --- Fluidd's console filters ----------------------------------------------------------------------------------
+    def tidy_console(self):
+        """Turn console filters an earlier release left in Fluidd's settings into today's. Returns "tidied", "nothing"
+        (nothing of an earlier release there), "later" (an update is not finished, or Moonraker does not answer yet) or
+        "done" (settled since this service started: nothing more is asked)."""
+        if self.tidied:
+            return "done"
+        try:
+            wanted = json.loads(self.filters_file.read_text(encoding="utf-8"))
+            import console_filters  # lies next to this program on the printer
+        except (OSError, ValueError, ImportError):
+            self.tidied = True
+            return "nothing"
+        if (self.update_state / "pending.json").exists():
+            return "later"  # it may still be taken back
+        try:
+            data = _get_json(self.moonraker + "/server/database/item?namespace=fluidd&key=console.consoleFilters", 5)
+            saved = data["result"]["value"]
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                return "later"
+            saved = None  # Fluidd has no saved filters
+        except Exception:
+            return "later"
+        new = console_filters.merged(json.dumps(saved), wanted) if console_filters.outdated(saved, wanted) else None
+        if new is None:
+            self.tidied = True
+            return "nothing"
+        try:
+            _post_json(self.moonraker + "/server/database/item",
+                       {"namespace": "fluidd", "key": "console.consoleFilters", "value": new})
+        except Exception:
+            return "later"
+        self.tidied = True
+        return "tidied"
+
     # --- one decision --------------------------------------------------------------------------------------------
     def step(self, now):
         if (self.dir / "disabled").exists():
@@ -341,6 +399,9 @@ class Notice:
             self.pending = found
         if now < self.next_busy:
             return "waiting"
+        if self.is_quiet():
+            self.next_busy = now + BUSY_RETRY
+            return "quiet"
         if self.busy():
             self.next_busy = now + BUSY_RETRY
             return "busy"
@@ -356,13 +417,19 @@ class Notice:
 def main(environ=None):
     env = os.environ if environ is None else environ
     n = Notice(env.get("Q2_UPDATE_URL", RELEASE_URL), env.get("Q2_UPDATE_MOONRAKER", MOONRAKER),
-               env.get("Q2_UPDATE_DIR", STATE_DIR))
+               env.get("Q2_UPDATE_DIR", STATE_DIR), update_state=env.get("Q2_UPDATE_STATE", UPDATE_STATE))
     last = None
     next_step = 0
     while True:
         now = time.monotonic()
         if now >= next_step:
             next_step = now + LOOP_SECONDS
+            try:
+                if n.tidy_console() == "tidied":
+                    print("q2-update-notice: console filters of an earlier release replaced", flush=True)
+            except Exception as exc:  # cosmetic: never stop the notices for it
+                n.tidied = True
+                print("q2-update-notice: console filters left as they are (%s)" % exc.__class__.__name__, flush=True)
             result = n.step(now)
             if result != last and result not in ("waiting", "up-to-date"):
                 print("q2-update-notice: %s" % result, flush=True)

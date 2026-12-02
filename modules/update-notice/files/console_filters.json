@@ -1,0 +1,59 @@
+[
+ {
+  "id": "tweaked-timelapse-frame",
+  "name": "Hide timelapse info",
+  "type": "expression",
+  "value": "MACRO=TIMELAPSE_TAKE_FRAME VARIABLE=takingframe|SMART_STATUS TIMELAPSE=|_SET_TIMELAPSE_SETUP|HYPERLAPSE ACTION=STOP",
+  "was": [
+   "MACRO=TIMELAPSE_TAKE_FRAME VARIABLE=takingframe"
+  ]
+ },
+ {
+  "id": "tweaked-smart-status-echo",
+  "name": "Hide screen and light status",
+  "type": "expression",
+  "value": "SMART_STATUS MODE=|SMART_STATUS state updated|// Light sync:",
+  "was": [
+   "SMART_STATUS MODE=",
+   "$ SMART_STATUS"
+  ],
+  "merged": [
+   {
+    "id": "tweaked-smart-status-state",
+    "values": [
+     "SMART_STATUS state updated"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "tweaked-save-settings",
+  "name": "Hide settings saved by the screen",
+  "type": "expression",
+  "value": "SAVE_VARIABLE VARIABLE=(beep|enable_polar_cooler|box_count|enable_pre_print_model_check) "
+ },
+ {
+  "id": "tweaked-ai-code",
+  "name": "Hide AI status codes",
+  "value": "VARIABLE=qdc_ai_error_code"
+ },
+ {
+  "id": "tweaked-notify-echo",
+  "name": "Hide phone message commands",
+  "value": "RUN_SHELL_COMMAND CMD=q2_notify"
+ },
+ {
+  "id": "tweaked-update-echo",
+  "name": "Hide update notice commands",
+  "type": "expression",
+  "value": "RESPOND TYPE=error MSG=\"New TWEAKED version|!! New TWEAKED version|RESPOND MSG=\"Tweaked update",
+  "was": [
+   "RESPOND TYPE=error MSG=\"New TWEAKED version"
+  ]
+ },
+ {
+  "id": "tweaked-prompt-lines",
+  "name": "Hide pop-up window commands",
+  "value": "action:prompt_"
+ }
+]
