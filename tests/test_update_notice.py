@@ -738,6 +738,13 @@ class ModuleTest(unittest.TestCase):
         compile((ROOT / "tools" / "console_filters.py").read_text(encoding="utf-8"), "console_filters.py", "exec",
                 dont_inherit=True)
 
+    def test_an_update_restarts_the_screen_program_so_the_window_goes_away(self):
+        # the window about the new version belongs to QIDI's screen program and stays until somebody taps OK; the update
+        # from Fluidd restarts what the modules it changes name here (every release changes this module's VERSION)
+        m = json.loads((MOD / "module.json").read_text(encoding="utf-8"))
+        self.assertEqual(m.get("restart"), ["qidi-client"])
+        self.assertIn("/usr/local/lib/q2-update-notice/VERSION", m["files"])
+
     def test_script_is_python39_clean_and_has_no_secrets(self):
         src = SCRIPT.read_text(encoding="utf-8")
         compile(src, str(SCRIPT), "exec", dont_inherit=True)
