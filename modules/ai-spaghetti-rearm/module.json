@@ -1,0 +1,41 @@
+{
+ "id": "ai-spaghetti-rearm",
+ "group": "Camera AI",
+ "short": "AI spaghetti pause: again after a resume, max 3",
+ "order": 157,
+ "title": "Camera AI: a spaghetti pause is possible again after a resume (QIDI pauses only once per print), at most 3 per print",
+ "files": {
+  "/home/qidi/QIDI_Client/bin/qidiclient": {
+   "stock_sha256": "21d0c448a1c0f6d974e4a10d8ba787fe26a7bf7b5e30c2638b5c5dbce9029af3",
+   "byte_edits": [
+    [
+     2188064,
+     "44d90194",
+     "1f2003d5"
+    ]
+   ]
+  },
+  "/usr/local/bin/algo_app/_internal/cv2/q2rearm/__init__.py": {
+   "source": "files/q2rearm/__init__.py"
+  },
+  "/home/qidi/printer_data/config/klipper-macros-qd/gcode_macro.cfg": {
+   "base": "printer",
+   "stock_sha256": "6c7cca893f4d57f9c170fca90bf3c30fbf821ba25ea3e9a789898a1988d33927",
+   "edits": [
+    [
+     "    {% if printer['pause_resume'].is_paused|int == 1 %}\n        {% if printer.save_variables.variables.box_count >= 1 and printer[\"box_extras\"] %} \n",
+     "    {% if printer['pause_resume'].is_paused|int == 1 %}\n        _TWEAKED_AI_ALARM_CLEAR  # q2-ai-rearm: an old spaghetti report must not pause the print again\n        {% if printer.save_variables.variables.box_count >= 1 and printer[\"box_extras\"] %} \n"
+    ]
+   ]
+  },
+  "/home/qidi/printer_data/config/klipper-macros-qd/q2_ai_rearm.cfg": {
+   "source": "files/q2_ai_rearm.cfg"
+  }
+ },
+ "restart": [
+  "klipper",
+  "algo_app",
+  "qidi-client"
+ ],
+ "note": "QIDI's screen program remembers 'Continue Printing' in the spaghetti window and ignores every later spaghetti report until the print is completed or cancelled (or the screen program restarts), while the AI service keeps reporting: a print is paused for spaghetti only once (when it is continued on the screen; a resume from Fluidd does not set that memory). Found in the program's code (02.04: the button at 0x616300 sends RESUME and sets bit 0 at 0x616320; the pause condition is at 0x609e6c). Three parts, installed together. (1) Screen program: that one call is replaced by a no-op (file offset 0x216320; the same place in the program screen-program builds); the foreign-object window keeps its muting. (2) AI service: one folder added to OpenCV's package (_internal/cv2/q2rearm/, the way algo-app-gate does it; QIDI's 'main' stays the original). The service never lowers its spaghetti count during a print, so one bad frame after a resume would pause again; q2rearm sets the count, the points and the kept frames to zero when a print is resumed from a pause that an alarm went before (what QIDI does at the start of a print), so the next pause needs the full number of bad frames again (high / medium / low sensitivity: 5 / 8 / 15 with ai-libraries, 10 for medium without it; a frame about every 8-9 s). A pause counts toward the limit of 3 per print only when it really was the alarm's: the service saw the print pause within 60 s of the first alarm and then go on; an alarm the print did not stop for uses up nothing. With 3 used up, further alarms are not passed on and one line in the console says so; a new print starts from zero. A pause with no alarm in the 60 s before it clears nothing. It patches only code that looks like the one it was written for, otherwise a warning in /var/log/algo_app/app_*.log ('q2rearm: ... not patched') and the screen then pauses on every bad frame after a resume until the module is removed. (3) RESUME, with or without a Box, overwrites a saved report that still says status=1 (a frame that arrived late during the pause, a stopped AI service), so the screen program cannot be sent it again, for example after a lost connection, and pause the print from it. Settings without a restart: a file /etc/q2-ai-rearm.conf with 'limit=N' (0 = no limit) or 'off' (the service part only; the screen part stays, uninstall the module for QIDI's behaviour). Environment of the service: Q2_REARM=off, Q2_REARM_LIMIT=N. Tested on a PC (stand-ins, the AI service's own byte code under Python 3.9, QIDI's screen program in a simulator); not tried on a printer."
+}
