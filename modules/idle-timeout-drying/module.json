@@ -11,7 +11,15 @@
    "edits": [
     [
      "[idle_timeout]\ntimeout: 43200            \ngcode:                   \n    M118 Pause Timeout: Turn off heaters \n    #PRINT_END              \n    M106 S0                \n    M104 S0               \n    M140 S0                \n    M141 S0                 \n    DISABLE_BOX_HEATER     \n    _KM_IDLE_TIMEOUT       \n\n\n",
-     "[idle_timeout]\ntimeout: 300            \ngcode:                   \n    {% if printer['pause_resume'].is_paused %}\n        M118 Pause timeout: turning off heaters\n    {% else %}\n        M118 Idle timeout: turning off heaters\n    {% endif %}\n    #PRINT_END              \n    M106 S0                \n    M104 S0               \n    M140 S0                \n    M141 S0                 \n    DISABLE_BOX_HEATER     \n    M84\n\n\n"
+     "[idle_timeout]\ntimeout: 300            \ngcode:                   \n    # q2-idle-message: say it only when something was heating - a switch of the case light starts this timeout again\n    {% set q2_idle = namespace(heating=false) %}\n    {% for name in printer.heaters.available_heaters %}\n        {% if name in printer and printer[name].target|default(0)|float > 0 %}\n            {% set q2_idle.heating = true %}\n        {% endif %}\n    {% endfor %}\n    {% if q2_idle.heating %}\n        {% if printer['pause_resume'].is_paused %}\n            M118 Pause timeout: turning off heaters\n        {% else %}\n            M118 Idle timeout: turning off heaters\n        {% endif %}\n    {% endif %}\n    #PRINT_END              \n    M106 S0                \n    M104 S0               \n    M140 S0                \n    M141 S0                 \n    DISABLE_BOX_HEATER     \n    M84\n\n\n"
+    ]
+   ],
+   "previous": [
+    [
+     [
+      "[idle_timeout]\ntimeout: 43200            \ngcode:                   \n    M118 Pause Timeout: Turn off heaters \n    #PRINT_END              \n    M106 S0                \n    M104 S0               \n    M140 S0                \n    M141 S0                 \n    DISABLE_BOX_HEATER     \n    _KM_IDLE_TIMEOUT       \n\n\n",
+      "[idle_timeout]\ntimeout: 300            \ngcode:                   \n    {% if printer['pause_resume'].is_paused %}\n        M118 Pause timeout: turning off heaters\n    {% else %}\n        M118 Idle timeout: turning off heaters\n    {% endif %}\n    #PRINT_END              \n    M106 S0                \n    M104 S0               \n    M140 S0                \n    M141 S0                 \n    DISABLE_BOX_HEATER     \n    M84\n\n\n"
+     ]
     ]
    ]
   },
