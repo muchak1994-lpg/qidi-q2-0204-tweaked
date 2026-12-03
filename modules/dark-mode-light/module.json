@@ -1,9 +1,9 @@
 {
  "id": "dark-mode-light",
  "group": "Printer screen",
- "short": "Dark mode: light off also pauses AI checks",
+ "short": "Dark mode: light off, AI does not look",
  "order": 122,
- "title": "Dark mode: light off during a print = light and spaghetti detection off until the print ends",
+ "title": "Dark mode: light off during a print = light and spaghetti detection off until the print ends (the AI service sees only grey)",
  "files": {
   "/home/qidi/klipper/klippy/extras/smart_output_pin.py": {
    "edits": [
@@ -38,6 +38,12 @@
      "71325f6c696768745f7374617465000000000000"
     ]
    ]
+  },
+  "/home/qidi/klipper/klippy/extras/q2_dark_marker.py": {
+   "source": "files/q2_dark_marker.py"
+  },
+  "/home/qidi/printer_data/config/klipper-macros-qd/q2_dark_marker.cfg": {
+   "source": "files/q2_dark_marker.cfg"
   }
  },
  "restart": [

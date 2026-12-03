@@ -10,7 +10,9 @@ What it does: cv2.VideoCapture is replaced by a wrapper class (never a subclass:
 value is below THRESHOLD (22) is a frame of a dark case (light off): there the noodle model reports false noodle
 (it reads the toolhead LEDs as noodle). Such a frame is replaced by a uniform grey frame of FILL (19), the colour of
 the dark background, which both models treat as "nothing to see". Every other frame is returned untouched (the very
-same object). The grey value uses OpenCV's BGR2GRAY weights on a sampled grid of about 160 x 120 pixels.
+same object) - except in the dark mode of the printer: while the file DARK_MARK is fresh (Klipper touches it every few
+seconds, module dark-mode-light), EVERY frame is replaced, however bright, so that nothing is judged or counted. A mark
+older than DARK_MAX_AGE blinds nothing. The grey value uses OpenCV's BGR2GRAY weights on a sampled grid of about 160 x 120 pixels.
 
 It must never hurt the AI service: any error inside the gate returns the original frame, is logged once, and after
 MAX_ERRORS errors the gate switches itself off for the rest of the process. Nothing is kept between frames.
@@ -44,6 +46,8 @@ DEFAULT_THRESHOLD = 22.0
 DEFAULT_FILL = 19
 DEFAULT_LOG_EVERY = 300
 DEFAULT_CONF = "/etc/q2-algo-gate.conf"
+DARK_MARK = "/tmp/q2_dark_mode"
+DARK_MAX_AGE = 60.0  # seconds; only the age of the file is looked at, never its content
 REFRESH_SECONDS = 30
 MAX_ERRORS = 20
 SAMPLE_COLUMNS = 160  # the grid has about this many columns: 640 wide -> every 4th pixel, 1920 wide -> every 12th
@@ -139,6 +143,20 @@ class Gate(object):
         self._announced = False
         self._warned = False
         self._version = settings.version
+        self.dark_mark = DARK_MARK
+        self._dark_mode = False
+
+    def dark_mode(self):
+        """Whether the printer's dark mode asks for blind models now. Logs the beginning and the end."""
+        try:
+            now = abs(time.time() - os.stat(self.dark_mark).st_mtime) < DARK_MAX_AGE  # abs: the clock may be set
+        except OSError:
+            now = False
+        if now != self._dark_mode:
+            self._dark_mode = now
+            self.logger.info("q2gate: dark mode of the printer %s", "- the AI sees only grey" if now
+                             else "is over - frames are judged by their brightness again")
+        return now
 
     @staticmethod
     def frame_mean(frame):
@@ -175,13 +193,18 @@ class Gate(object):
                 return result
             self.seen += 1
             mean = self.frame_mean(frame)
-            if mean is None or not mean < settings.threshold:
+            if mean is None:
+                return result
+            blind = self.dark_mode()
+            if not blind and not mean < settings.threshold:
                 return result
             if target is not None and frame is target:
                 frame[...] = settings.fill
                 new = frame
             else:
                 new = np.full(frame.shape, settings.fill, dtype=np.uint8)
+            if blind:
+                return (ok, new)
             self.dark += 1
             if self.dark == 1 or self.dark % settings.log_every == 0:
                 self.logger.info("q2gate: dark frame replaced by a uniform %d (%d so far, mean grey %.1f, %d frames seen)",

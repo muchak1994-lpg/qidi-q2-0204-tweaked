@@ -202,7 +202,7 @@ Cortex-A35, bez akceleratora AI; `docs/ZRAM_SWAP_Q2.md`), usługa przypięta do 
 ### 3.4 Fałszywy makaron w ciemności
 
 - **DOWÓD:** brak bramki jasności; model był trenowany do określonych warunków (opis QIDI: **jasny filament, złota płyta PEI, włączone światło komory**, strona wiki Q2, zacytowana w notatkach z 16.10).
-- **DOWÓD (właściciel, 2026-11-20):** w ciemności `algo_app` nadal liczy i zgłasza makaron; nasz `dark-mode-light` jedynie blokuje po stronie Klippera pauzę.
+- **DOWÓD (właściciel, 2026-11-20):** w ciemności `algo_app` nadal liczy i zgłasza makaron; nasz `dark-mode-light` jedynie blokuje po stronie Klippera pauzę. *(Sprostowanie 04.12.2026, z kodu: pauzy też nie blokował - ekran wstrzymuje druk sam i nie czyta tego wyłącznika. Od 04.12 w trybie nocnym bramka pokazuje usłudze tylko szare klatki.)*
 - **DOWÓD (log z 22.11, relacja głównej sesji):** 4 wykrycia makaronu między 16:12:42 a 16:17:03 (wyniki 0,51 / 0,66 / 0,63 / 0,59, MEDIUM, próg 0,5) oraz 2 po restarcie usługi (16:47:29 i 16:48:10),
   **wszystkie w ciemności, w świetle ani jednego**. Wyniki leżą tuż nad progiem (0,51-0,66), a przy 8-9 s na klatkę 6 pozytywów to niewielki ułamek klatek - przy MEDIUM (10) nie doszło do alarmu;
   przy HIGH (5 klatek) pierwsze 4 + kolejne dałyby alarm. **WNIOSEK:** w ciemności model nie "widzi makaronu", tylko daje słabe, rozproszone trafienia; **sama bramka jasności (N1)** usunęłaby je wszystkie,
@@ -424,7 +424,7 @@ Dwa warianty "ciemności" (obie to **symulacja**, nie prawdziwa kamera - HIPOTEZ
 
 - **Na razie nie trenować.** Mam 16 klatek i żadnej oznaczonej serii; model własny bez kilkuset własnych zdjęć (pusta płyta w jasności dzień/noc, głowica w różnych miejscach, prawdziwe obce przedmioty) byłby zgadywaniem.
 - **Tańszy pierwszy krok (efekt bez nowego modelu) - teraz poparty prawdziwymi danymi (10.5):** **bramka jasności** (nie liczyć klatki makaronu, gdy średnia jasność klatki < ok. 22 z 255). Na 978 prawdziwych klatkach
-  usuwa wszystkie 21 trafień > 0,50 i nie odrzuca żadnej jasnej klatki. Moduł `dark-mode-light` blokuje dziś tylko pauzę; brakuje bramki po stronie liczenia (wymaga zmiany w kodzie `algo_app` lub
+  usuwa wszystkie 21 trafień > 0,50 i nie odrzuca żadnej jasnej klatki. Moduł `dark-mode-light` blokuje dziś tylko pauzę *(sprostowanie 04.12.2026: nie blokował, patrz wyżej)*; brakuje bramki po stronie liczenia (wymaga zmiany w kodzie `algo_app` lub
   w wiadomości, którą wysyła do Klippera - sposób wdrożenia do wyboru, nie sprawdzany).
 - **Jeśli dane pokażą, że klasyfikator myli się systematycznie** (np. na głowicy na środku): mały własny klasyfikator (np. YOLOv8n-cls lub mały MobileNet, wejście 224-256, 4 klasy jak teraz) jest **wykonalny**: podmiana to
   plik `.onnx` + wpis w `config.xml` bez łatania `main` (sekcja 4b); pamięć i czas klatki podobne do dzisiejszych. Wysiłek: zebranie i oznaczenie ~500-1000 klatek (główny koszt, kilka dni z przerwami na druki),
