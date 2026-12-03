@@ -160,7 +160,6 @@
       '.q2d-row label.q2d-num{flex:0 0 84px}' +
       '.q2d-row select:disabled,.q2d-row input:disabled{opacity:.5}' +
       '.q2d-row select,.q2d-row input{display:block;width:100%;margin-top:4px;padding:8px;font-size:15px;border-radius:4px;border:1px solid rgba(128,128,128,.5);background:transparent;color:inherit}' +
-      '.q2d-row select option{color:#000}' +
       '.q2d-steps{margin:6px 0 4px;padding-left:20px}.q2d-steps li{margin-bottom:5px}' +
       '.q2d-msg{min-height:20px;margin:6px 0;font-weight:500}.q2d-msg.err{color:#ff5252}' +
       '.q2d-foot{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding:8px 18px 16px}' +
@@ -243,6 +242,8 @@
       message(tr('failed') + (e && e.message ? e.message : ''), true);
     }).then(function () {
       busyCmd = false;
+      readDrying();                   // the top bar's icon follows a start or a stop at once,
+      setTimeout(readDrying, 1500);   // and once more in case the printer's state is a moment late
       setTimeout(function () { if (dlg) { delete dlg.msg.dataset.keep; } }, 6000);
       return refresh();
     });
@@ -320,7 +321,14 @@
 
     var row = el('div', 'q2d-row');
     var lType = el('label', null, tr('type')), type = el('select');
-    MATERIALS.forEach(function (m) { var o = el('option', null, m[0]); o.value = m[0]; type.appendChild(o); });
+    MATERIALS.forEach(function (m) {
+      var o = el('option', null, m[0]);
+      o.value = m[0];
+      // the browser draws the open list itself: give it the window's own colours, or it can be black on dark
+      o.style.color = th.dark ? '#fff' : '#000';
+      o.style.backgroundColor = th.card;
+      type.appendChild(o);
+    });
     lType.appendChild(type);
     var lTemp = el('label', null, tr('temp')), temp = el('input');
     temp.type = 'number'; temp.min = MIN_TEMP; temp.max = MAX_TEMP; temp.step = 1; temp.inputMode = 'numeric';
@@ -363,10 +371,10 @@
     [temp, hours].forEach(function (i) { i.addEventListener('input', function () { confirmUntil = 0; render(); }); });
     back.addEventListener('mousedown', function (e) { if (e.target === back) close(); });
     bClose.addEventListener('click', close);
-    // 'q2_wake_screen' wakes the printer screen (and the chamber light) like a touch - needs the
-    // screen-drying-autoshow module; without it the line is only a console message
+    // The printer screen is not woken here: prepare_filament_dry lights the chamber itself (idle-timeout-drying),
+    // and the screen wakes when the drying starts (screen-drying-autoshow).
     bLower.addEventListener('click', function () {
-      run('RESPOND TYPE=command MSG=q2_wake_screen\nprepare_filament_dry', 'lowered');
+      run('prepare_filament_dry', 'lowered');
     });
     bStop.addEventListener('click', function () {
       run('SET_FILAMENT_DRY END_TIME=0 BED_TEMP=0 CHAMBER_TEMP=0', 'stopped');
@@ -524,7 +532,7 @@
     new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
     schedule();
     readDrying();
-    setInterval(readDrying, 10000);
+    setInterval(readDrying, 3000);    // a drying started on the printer's screen
     window.addEventListener('resize', schedule);
   }
   if (document.body) startWatching();

@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Q2 tweaked - phone notifications: listen on the command channel and act on the buttons of the messages.
 #
-# Reads the ntfy command channel ($NTFY_SERVER/$CMD_TOPIC/raw, one message body per line) and understands exactly four
+# Reads the ntfy command channel ($NTFY_SERVER/$CMD_TOPIC/raw, one message body per line) and understands exactly these
 # commands; everything else is ignored:
 #   resume            resume the print   (only while the print is paused)
 #   cancel            cancel the print   (only while the print is paused)
 #   video <name>      send the timelapse of that print (q2_notify_video.sh runs in the background)
-#   photo             send the camera picture now (any state; only reads the camera and the name of the print file)
+#   photo             send the camera picture now, in any state: a dark chamber is lit for it
+#   photo drying      the same, asked for from a drying message
 # resume/cancel go to Moonraker on this printer (127.0.0.1); the state is read first, so a command delivered twice (the
 # listener reconnects) does nothing the second time.
 # While the window of an AI alarm (foreign object, spaghetti) is on the printer's screen, Resume/Cancel press ITS button
@@ -27,6 +28,10 @@ MOONRAKER="${Q2_NOTIFY_MOONRAKER:-http://127.0.0.1:7125}"
 TOUCH="${Q2_NOTIFY_TOUCH:-http://127.0.0.1:8082}"
 STEP="${Q2_NOTIFY_STEP:-1}"            # seconds between the checks after a tap (the tests use 0)
 WAIT_TRIES="${Q2_NOTIFY_WAIT_TRIES:-6}"
+LIGHT_WAIT="${Q2_NOTIFY_LIGHT_WAIT:-5}"   # seconds the camera gets after the light came on (as for the AI's plate check)
+LIGHT_TRIES="${Q2_NOTIFY_LIGHT_TRIES:-20}" # looks, STEP apart, for the light to come on (its command may wait its turn)
+TMP="${Q2_NOTIFY_TMP:-/tmp}"
+LOCK="$TMP/q2_notify_photo.lock"           # one picture at a time
 RETRY="${Q2_NOTIFY_RETRY:-10}"
 LOOPS="${Q2_NOTIFY_LOOPS:-0}"          # 0 = for ever (a number is for the tests)
 
@@ -43,6 +48,7 @@ while IFS='=' read -r key value; do
     esac
 done < "$CONF"
 [ "$ENABLED" = "1" ] && [ -n "$NTFY_SERVER" ] && [ -n "$CMD_TOPIC" ] || exit 0
+rmdir "$LOCK" 2>/dev/null    # left by a listener that was stopped in the middle of a picture
 
 print_state() {
     $CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?print_stats=state" 2>/dev/null \
@@ -123,6 +129,52 @@ print_file() {
         | sed -n 's/.*"filename": *"\([^"]*\)".*/\1/p' | head -n 1
 }
 
+lamp_dark() {       # true when the chamber light is known to be off
+    case "$($CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?output_pin%20caselight=value" 2>/dev/null \
+        | sed -n 's/.*"value": *\([0-9.]*\).*/\1/p' | head -n 1)" in
+        0|0.0) return 0 ;;
+    esac
+    return 1
+}
+
+# 0 or 1. Not SET_PIN: that is the user's light switch, and "off" during a print would turn the dark mode on.
+photo_light() {
+    $CURL -s --max-time 10 -X POST "$MOONRAKER/printer/gcode/script?script=TWEAKED_PHOTO_LIGHT%20ON%3D$1" >/dev/null 2>&1
+}
+
+# The picture asked for from the phone, the same whenever it is asked for: a dark chamber is lit, the camera gets its time,
+# the picture is taken, the light goes out again (before the upload). $1 the text under it, $2 the command of "another".
+take_photo() {
+    text=$1
+    dark=0
+    if lamp_dark; then
+        dark=1
+        photo_light 1
+        n=0
+        while [ "$n" -lt "$LIGHT_TRIES" ] && lamp_dark; do
+            sleep "$STEP"
+            n=$((n + 1))
+        done
+        if lamp_dark; then text="$text (the light did not come on)"; else sleep "$LIGHT_WAIT"; fi
+    fi
+    pic=$(mktemp "$TMP/q2_notify_photo.XXXXXX.jpg")
+    $CURL -sS --max-time 8 -o "$pic" "$SNAPSHOT" >/dev/null 2>&1
+    [ "$dark" = "1" ] && photo_light 0
+    rmdir "$LOCK" 2>/dev/null
+    if [ ! -s "$pic" ]; then
+        rm -f "$pic"
+        pic=""
+        text="$text (no picture from the camera)"
+    fi
+    $SEND "Camera" "$text" --prio 3 --attach "$pic" --action "Get another photo=$2" >/dev/null 2>&1
+    [ -n "$pic" ] && rm -f "$pic"
+}
+
+shoot() {           # in the background; a second tap while a picture is being taken is not needed
+    mkdir "$LOCK" 2>/dev/null || return 0
+    take_photo "$1" "$2" >/dev/null 2>&1 &
+}
+
 handle() {
     line=$(printf '%s' "$1" | tr -d '\r')
     case "$line" in
@@ -134,7 +186,10 @@ handle() {
         photo)
             name=$(print_file)
             [ -n "$name" ] || name="No print file loaded"
-            $SEND "Camera" "$name" --prio 3 --attach "$SNAPSHOT" --action "Get another photo=photo" >/dev/null 2>&1 &
+            shoot "$name" photo
+            ;;
+        "photo drying")
+            shoot "Filament drying" "photo drying"
             ;;
         "video "*)
             name=${line#video }

@@ -1,0 +1,29 @@
+{
+ "id": "pause-light",
+ "group": "Printing and movement",
+ "short": "A pause lights the screen and chamber",
+ "order": 149,
+ "title": "Every pause wakes the printer screen and lights the chamber until the screen sleeps; a resume lights it at once",
+ "files": {
+  "/home/qidi/klipper/klippy/extras/q2_pause_light.py": {
+   "source": "files/q2_pause_light.py"
+  },
+  "/home/qidi/printer_data/config/klipper-macros-qd/q2_pause_light.cfg": {
+   "source": "files/q2_pause_light.cfg"
+  },
+  "/home/qidi/printer_data/config/klipper-macros-qd/gcode_macro.cfg": {
+   "base": "printer",
+   "stock_sha256": "6c7cca893f4d57f9c170fca90bf3c30fbf821ba25ea3e9a789898a1988d33927",
+   "edits": [
+    [
+     "[gcode_macro RESUME_PRINT]\nvariable_zhop: 0\nvariable_etemp: 0\nvariable_efan: 0\nvariable_echambertemp: 0\ngcode:\n",
+     "[gcode_macro RESUME_PRINT]\nvariable_zhop: 0\nvariable_etemp: 0\nvariable_efan: 0\nvariable_echambertemp: 0\ngcode:\n    TWEAKED_PAUSE_LIGHT RESUME=1\n"
+    ]
+   ]
+  }
+ },
+ "restart": [
+  "klipper"
+ ],
+ "note": "QIDI changes the chamber lamp only when the screen wakes or sleeps and when a print starts or goes on, so a pause left it as it was: lit all night during a print with the AI on, or dark. At the change printing to paused the extra writes the console line q2_wake_screen (screen-drying-autoshow wakes the screen on it) and lights the lamp directly, never with SET_PIN, also in dark mode; QIDI's own logic puts it out when the screen sleeps, and if no screen report comes the lamp goes out after 11 min with the screen asleep. RESUME_PRINT lights the chamber before its preparation, except in dark mode. Nothing is lit with the case light switched off for good."
+}

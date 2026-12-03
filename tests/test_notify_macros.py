@@ -127,7 +127,7 @@ class NotifyMacroTests(unittest.TestCase):
         self.assertEqual(f[1], "hdd500.gcode\\nLayer 12/100")        # \n as two characters: the sender converts it
         self.assertEqual(f[2], "5")
         self.assertEqual(f[5], "http://127.0.0.1/webcam/?action=snapshot")
-        self.assertEqual(f[6:9], ["Resume=resume", "Cancel=cancel"])
+        self.assertEqual(f[6:9], ["Resume=resume", "Cancel=cancel", "Get a photo=photo"])
 
     def test_the_foreign_object_pause_has_the_buttons_of_the_screen_window(self):
         # 30.11.2026: the names in ntfy must be the names of the buttons in the printer's window (the listener still gets resume/cancel).
@@ -137,42 +137,61 @@ class NotifyMacroTests(unittest.TestCase):
         self.run_tick()
         f = self.sent[0]
         self.assertEqual(f[0], "Print paused: AI foreign object")
-        self.assertEqual(f[6:9], ["Stop Printing=cancel", "Continue Printing=resume"])
+        self.assertEqual(f[6:9], ["Stop Printing=cancel", "Continue Printing=resume", "Get a photo=photo"])
 
     def test_the_spaghetti_pause_has_the_same_buttons(self):
         self.ai_alarm("noodle")
         self.pause()
         self.run_tick()
         self.assertEqual(self.sent[0][0], "Print paused: AI spaghetti")
-        self.assertEqual(self.sent[0][6:9], ["Stop Printing=cancel", "Continue Printing=resume"])
+        self.assertEqual(self.sent[0][6:9], ["Stop Printing=cancel", "Continue Printing=resume", "Get a photo=photo"])
 
     def test_light_is_switched_on_and_given_time_before_the_picture(self):
         self.pause()
         self.run_tick()
         g = self.all_gcode
-        i_light = g.index("SET_PIN PIN=caselight VALUE=1")
+        i_light = g.index("TWEAKED_PHOTO_LIGHT ON=1")
         i_wait = next(i for i, l in enumerate(g) if l.startswith("G4 P"))
         i_send = next(i for i, l in enumerate(g) if l.startswith("RUN_SHELL_COMMAND"))
         self.assertLess(i_light, i_wait)
         self.assertLess(i_wait, i_send)
 
+    def test_a_lamp_the_pause_has_only_just_lit_gets_the_cameras_time_too(self):
+        self.printer["output_pin caselight"] = {"value": 1.0}
+        self.printer["q2_pause_light"] = {"fresh": True}
+        self.pause()
+        self.run_tick()
+        self.assertTrue(any(l.startswith("G4 P") for l in self.all_gcode))
+
+    def test_a_lamp_that_has_been_on_for_a_while_is_photographed_at_once(self):
+        self.printer["output_pin caselight"] = {"value": 1.0}
+        self.printer["q2_pause_light"] = {"fresh": False}
+        self.pause()
+        self.run_tick()
+        self.assertFalse(any(l.startswith("G4 P") for l in self.all_gcode))
+
     def test_light_goes_back_off_after_the_picture_when_it_was_off(self):
         self.printer["output_pin caselight"] = {"value": 0.0}
         self.pause()
         self.run_tick()
-        self.assertIn("SET_PIN PIN=caselight VALUE=1", self.all_gcode)
+        self.assertIn("TWEAKED_PHOTO_LIGHT ON=1", self.all_gcode)
         self.assertIn("UPDATE_DELAYED_GCODE ID=_TWEAKED_NOTIFY_LIGHT_OFF DURATION=15", self.all_gcode)
         off = self.env.from_string(dedent(self.cfg["delayed_gcode _TWEAKED_NOTIFY_LIGHT_OFF"]["gcode"]))
-        self.assertIn("SET_PIN PIN=caselight VALUE=0", off.render(printer=self.printer))        # still paused: off
-        self.printer["print_stats"]["state"] = "printing"
-        self.assertNotIn("SET_PIN", off.render(printer=self.printer))                          # resumed meanwhile: leave it
+        for state in ("paused", "printing"):         # what to leave alone is decided by q2_photo_light.py
+            self.printer["print_stats"]["state"] = state
+            self.assertIn("TWEAKED_PHOTO_LIGHT ON=0", off.render(printer=self.printer))
+
+    def test_the_lamp_of_a_picture_is_never_switched_with_set_pin(self):
+        # SET_PIN is the user's switch: "off" during a print or a pause turns the dark mode on (spaghetti detection off)
+        for name, section in self.cfg.items():
+            self.assertNotRegex(section.get("gcode", ""), r"(?m)^\s*SET_PIN PIN=caselight", name)
 
     def test_light_that_was_already_on_is_left_alone(self):
         self.printer["output_pin caselight"] = {"value": 1.0}
         self.pause()
         self.run_tick()
         self.assertEqual(len(self.sent), 1)
-        self.assertNotIn("SET_PIN PIN=caselight VALUE=1", self.all_gcode)
+        self.assertNotIn("TWEAKED_PHOTO_LIGHT ON=1", self.all_gcode)
         self.assertFalse([l for l in self.all_gcode if "LIGHT_OFF" in l])
 
     def test_light_is_not_touched_by_other_messages(self):
@@ -181,7 +200,7 @@ class NotifyMacroTests(unittest.TestCase):
         self.printer["print_stats"].update(state="complete", print_duration=3600)
         self.run_tick()
         self.assertEqual([f[0] for f in self.sent], ["Print finished"])
-        self.assertNotIn("SET_PIN PIN=caselight VALUE=1", self.all_gcode)
+        self.assertNotIn("TWEAKED_PHOTO_LIGHT ON=1", self.all_gcode)
 
     def test_pause_sent_once_and_again_after_resume(self):
         self.state.update(started=1, next=50)       # a print in progress

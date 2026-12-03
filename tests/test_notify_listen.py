@@ -55,6 +55,8 @@ elif "save_variables" in url:
 elif "SMART_STATUS" in url:
     screen = open(os.environ["FAKE_SCREEN"]).read().strip() if os.path.exists(os.environ["FAKE_SCREEN"]) else "1"
     print(json.dumps({"result": {"status": {"gcode_macro SMART_STATUS": {"ui_screen_active": int(screen)}}}}))
+elif "snapshot" in url:
+    open(a[a.index("-o") + 1], "wb").write(b"JPEG")
 elif "/printer/objects/query" in url:
     print(json.dumps({"result": {"status": {"print_stats": {"filename": os.environ.get("FAKE_FILE", "hdd500.gcode"), "state": open(os.environ["FAKE_STATE"]).read().strip()}}}}))
 elif "/printer/print/" in url:
@@ -103,11 +105,15 @@ class ListenTests(unittest.TestCase):
                    Q2_NOTIFY_SEND="python3 %s" % (self.dir / "send.py"), **self.extra_env,
                    Q2_NOTIFY_LOOPS=str(loops), FAKE_LOG=str(self.log), FAKE_STREAM=str(self.dir / "stream"),
                    FAKE_STATE=str(self.dir / "state"), FAKE_SCREEN=str(self.dir / "screen"),
-                   Q2_NOTIFY_STEP="0", Q2_NOTIFY_WAIT_TRIES="3")
+                   Q2_NOTIFY_STEP="0", Q2_NOTIFY_WAIT_TRIES="3", Q2_NOTIFY_LIGHT_WAIT="0", Q2_NOTIFY_TMP=str(self.dir))
         r = subprocess.run(["sh", str(LISTEN)], env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         import time
         time.sleep(0.3)                                  # the video script is started in the background
+        end = time.time() + 5
+        while (self.dir / "q2_notify_photo.lock").exists() and time.time() < end:
+            time.sleep(0.05)                             # and so is the picture
+        time.sleep(0.1)
         return [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
 
     @staticmethod
@@ -144,7 +150,13 @@ class ListenTests(unittest.TestCase):
 
     def test_video_passes_a_plain_name_as_one_argument(self):
         calls = self.listen(["video hdd500.gcode", "video Wieża 12mm (v2).gcode.3mf"], state="complete")
-        self.assertEqual(self.videos(calls), [["hdd500.gcode"], ["Wieża 12mm (v2).gcode.3mf"]])
+        # two background processes: on a busy machine they may be late, and either one may write first
+        import time
+        end = time.time() + 5
+        while len(self.videos(calls)) < 2 and time.time() < end:
+            time.sleep(0.05)
+            calls = [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+        self.assertEqual(sorted(self.videos(calls)), sorted([["hdd500.gcode"], ["Wieża 12mm (v2).gcode.3mf"]]))
 
     @staticmethod
     def sends(calls):
@@ -159,7 +171,7 @@ class ListenTests(unittest.TestCase):
                 (call,) = self.sends(self.listen(["photo"], state=state))
                 self.assertEqual(call[0], "Camera")
                 self.assertIn("hdd500.gcode", call[1])
-                self.assertEqual(call[call.index("--attach") + 1], "http://127.0.0.1/webcam/?action=snapshot")
+                self.assertRegex(call[call.index("--attach") + 1], r"q2_notify_photo\.\w+\.jpg$")
                 self.assertEqual(self.posts([]), [])
 
     def test_photo_message_has_no_icon_and_offers_another_photo(self):
