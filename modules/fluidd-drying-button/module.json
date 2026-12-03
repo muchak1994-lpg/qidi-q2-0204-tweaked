@@ -1,5 +1,7 @@
 {
  "id": "fluidd-drying-button",
+ "group": "Fluidd",
+ "short": "Filament drying panel and top bar icon",
  "order": 124,
  "title": "Fluidd: filament drying entry in the left navigation panel (same settings and commands as the printer screen) and a pulsing icon in the top bar while a drying runs",
  "files": {

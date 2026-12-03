@@ -105,8 +105,8 @@ class MeshHomingTests(unittest.TestCase):
 
 
 class ModuleTests(unittest.TestCase):
-    def test_the_module_is_optional(self):
-        self.assertIs(module()["default"], False)
+    def test_the_module_is_part_of_every_install(self):
+        self.assertTrue(module().get("default", True))
 
     def test_only_the_first_homing_of_a_print_asks_to_keep_x_and_y(self):
         old, new = edit("SUB_STATUS=tool_head_reset")

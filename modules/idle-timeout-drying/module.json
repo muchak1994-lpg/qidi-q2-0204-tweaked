@@ -1,5 +1,7 @@
 {
  "id": "idle-timeout-drying",
+ "group": "QIDI Box and drying",
+ "short": "Idle heaters off after 5 min, drying kept",
  "order": 8,
  "title": "Idle timeout 300 s (turns heaters off, keeps chamber drying macros working)",
  "files": {

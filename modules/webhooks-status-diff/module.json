@@ -1,5 +1,7 @@
 {
  "id": "webhooks-status-diff",
+ "group": "Klipper stability",
+ "short": "Less status update work inside Klipper",
  "order": 141,
  "title": "Klipper status updates: skip unchanged status objects and avoid needless deep comparisons",
  "files": {

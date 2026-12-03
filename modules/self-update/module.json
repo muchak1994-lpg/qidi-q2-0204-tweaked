@@ -1,5 +1,7 @@
 {
  "id": "self-update",
+ "group": "Phone, notices and updates",
+ "short": "Update from Fluidd",
  "order": 165,
  "default": true,
  "question": "Update Tweaked from Fluidd (an Install button; only releases signed with the project's key)?",

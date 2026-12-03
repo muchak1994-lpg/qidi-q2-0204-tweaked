@@ -1,5 +1,7 @@
 {
  "id": "screen-drying-start-button",
+ "group": "Printer screen",
+ "short": "Drying page buttons right after drying",
  "order": 128,
  "title": "Screen: when drying ends, the drying page's Start button is enabled again, and a drying stopped early (from Fluidd) leaves the drying page like Stop on the screen",
  "files": {

@@ -1,5 +1,7 @@
 {
  "id": "thr-accel-check",
+ "group": "System and network",
+ "short": "Toolhead accelerometer check",
  "order": 143,
  "title": "Toolhead check: is the accelerometer bug there, and a backup of the toolhead firmware (read only)",
  "files": {

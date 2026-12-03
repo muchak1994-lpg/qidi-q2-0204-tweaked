@@ -1,5 +1,7 @@
 {
  "id": "screen-drying-layout",
+ "group": "Printer screen",
+ "short": "Drying page: readings in one line",
  "order": 126,
  "title": "Screen: drying page shows time, bed and chamber temperature in one line (they overlapped the step list)",
  "files": {

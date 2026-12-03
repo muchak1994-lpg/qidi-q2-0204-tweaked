@@ -1,5 +1,7 @@
 {
  "id": "adb-root-shell-off",
+ "group": "System and network",
+ "short": "Open ADB root shell off",
  "order": 15,
  "title": "QIDI's ADB root shell off (anyone on the network could get root on the printer without a password)",
  "files": {},

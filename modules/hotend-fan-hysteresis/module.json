@@ -1,5 +1,7 @@
 {
  "id": "hotend-fan-hysteresis",
+ "group": "Printing and movement",
+ "short": "Hotend fan: no false alarm on reheat",
  "order": 123,
  "title": "Hotend fan: hysteresis and no false fan alarm on reheat",
  "files": {

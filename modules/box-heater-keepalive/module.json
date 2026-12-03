@@ -1,5 +1,7 @@
 {
  "id": "box-heater-keepalive",
+ "group": "QIDI Box and drying",
+ "short": "No shutdown while the Box dries",
  "order": 111,
  "title": "QIDI Box heaters: keep-alive sent earlier, no \"max_duration\" MCU shutdown while drying (QIDI_Q2 #34)",
  "files": {

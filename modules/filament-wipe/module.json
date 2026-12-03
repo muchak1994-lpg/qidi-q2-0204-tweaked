@@ -1,5 +1,7 @@
 {
  "id": "filament-wipe",
+ "group": "Printing and movement",
+ "short": "Filament purge and wipe macro",
  "order": 27,
  "title": "Filament purge and wipe macro (extra, does not replace the stock one)",
  "files": {

@@ -1,5 +1,7 @@
 {
  "id": "stepcompress-far",
+ "group": "Klipper stability",
+ "short": "Crash fix for far-future motor steps",
  "order": 120,
  "title": "Step compression: no out-of-bounds write for far-future steps (Klipper PR #7421)",
  "files": {

@@ -34,6 +34,7 @@ import sys
 import tarfile
 import threading
 import time
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -186,7 +187,7 @@ class SSHPrinter:
         if client is not None:
             p = cls(host, user, None, port, client=client)
             if p._run("sudo -n true", check=False, raw=True) is not None:
-                print("Logged in with the SSH key (sudo needs no password).")
+                detail("Logged in with the SSH key (sudo needs no password).")
                 return p
             for _ in range(3):  # checked here, not halfway through the install
                 p.password = getpass.getpass("sudo password for %s@%s: " % (user, host))
@@ -687,8 +688,8 @@ def keep_installed(p, selected, skip=()):
                 break
     if not found:
         return selected
-    print("Optional modules already on this printer are kept and updated: %s (to leave one out: --skip NAME)."
-          % ", ".join(found))
+    detail("Optional modules already on this printer are kept and updated: %s (to leave one out: --skip NAME)."
+           % ", ".join(found))
     return select(skip, chosen + found)
 
 
@@ -1195,7 +1196,7 @@ def do_install(p, selected, changes, host, backups=BACKUPS, actions=None, resume
     try:
         write_changes(p, changes, record, save)
         if changes:
-            print("Installed %d file(s)" % len(changes))
+            detail("Installed %d file(s)" % len(changes))
         # Look again now the files are on the printer: "enable this service" was judged "not there, nothing to do"
         # when the plan was made, before the service file existed.
         fresh = pending_actions(p, selected, changes, resumed)
@@ -1204,7 +1205,8 @@ def do_install(p, selected, changes, host, backups=BACKUPS, actions=None, resume
             stopped_busy = True
             check_idle_before_restart(p, "the installer")
             stopped_busy = False
-        for mid, action in actions:
+        for n, (mid, action) in enumerate(actions, 1):
+            done = True
             if action[0] == "moonraker-db" and hasattr(p, "db_value"):
                 before = p.db_value(action[1], action[2])  # put back exactly this on uninstall
                 # nothing there before: the module's factory value if it names one, else remove it again
@@ -1216,12 +1218,15 @@ def do_install(p, selected, changes, host, backups=BACKUPS, actions=None, resume
                     p.action(action[:2])
                 except InstallError as exc:  # a clock setting is not worth a half-finished install
                     print("Time zone not changed:", str(exc).splitlines()[0])
-                    continue
+                    done = False
             else:
                 p.action(action[:4] if action[0] == "moonraker-db" else action)
-            record["actions"].append(action)
-            save()
-            print("Done:", describe_action(action))
+            if done:
+                record["actions"].append(action)
+                save()
+                detail("Done: %s" % describe_action(action))
+            if has_log():
+                progress("Settings and services", n, len(actions))
         if restarts:  # again: the actions above can take a while
             stopped_busy = True
             check_idle_before_restart(p, "the installer")
@@ -1229,7 +1234,9 @@ def do_install(p, selected, changes, host, backups=BACKUPS, actions=None, resume
         for name in RESTART_ORDER:
             if name in restarts:
                 p.restart(name)
-                print("Restarted", name)
+                detail("Restarted %s" % name)
+        if restarts and has_log():
+            print("Restarted: %s" % ", ".join(RESTART_NAMES.get(r, r) for r in RESTART_ORDER if r in restarts))
         record["complete"] = True
     finally:
         save()
@@ -1751,18 +1758,177 @@ def remove_tailscale(p):
         print("Tailscale not removed:", exc)
 
 
-def show_plan(p, selected, host):
-    """Print what would change; returns (changes, resumed, actions)."""
-    changes = plan(p, selected)
+# ------------------------------------------------------------------ the window
+# The window used to list every file path, every command and every module id (203 lines on a first install). It now says
+# what changes, by name; the technical lines go to the log file only. Without a log file they are printed as before.
+GROUPS = ("Printer screen", "Fluidd", "Camera AI", "QIDI Box and drying", "Printing and movement", "Klipper stability",
+          "System and network", "Phone, notices and updates")
+LIST_LIMIT = 20  # more changes than this (a first install) are counted by group
+RESTART_NAMES = {"klipper": "Klipper", "moonraker": "Moonraker", "algo_app": "AI service",
+                 "qidi-client": "printer screen"}
+
+
+def has_log():
+    return isinstance(sys.stdout, _Tee)
+
+
+def detail(text):
+    """A technical line: into the log file; on screen only when there is no log file to hold it."""
+    if has_log():
+        sys.stdout.log_only(text + "\n")
+    else:
+        print(text)
+
+
+def short_path(path):
+    try:
+        return str(Path(path).relative_to(REPO))
+    except ValueError:
+        return str(path)
+
+
+def _edit_state(current, new, spec, code, others):
+    """(this run changes the module's own lines, some version of them is on the printer)
+
+    code: the file is a program file of ours in an earlier version, which need not be listed in the module - then QIDI's
+    text being gone says that we are there. others: the specs of the file's other modules; text that one of them adds
+    is not QIDI's text."""
+    lf = lambda data: data.replace(b"\r\n", b"\n")
+    pairs = lambda edits: [(lf(a.encode("utf-8")), lf(b.encode("utf-8"))) for a, b in edits]
+    current, new = lf(current), lf(new)
+    now = pairs(spec.get("edits", []))
+    before = [pair for edits in spec.get("previous", []) for pair in pairs(edits)]
+    touched = (any(b and new.count(b) > current.count(b) or a and current.count(a) > new.count(a) for a, b in now)
+               or any(b and current.count(b) > new.count(b) for _, b in before))
+    added = [lf(b.encode("utf-8")) for spec in others for _, b in spec.get("edits", [])]
+    present = (any(b and b not in a and b in current for a, b in now + before)
+               or code and any(a and a not in current and not any(a in b for b in added) for a, _ in now))
+    return touched, present
+
+
+def _outside_patches(data, specs):
+    """A program with every place any module patches blanked: what is left is the program itself."""
+    data = bytearray(data)
+    for spec in specs:
+        for edits in [spec.get("byte_edits", [])] + spec.get("previous", []):
+            for e in edits:
+                if len(e) == 3 and e[0] + len(e[2]) // 2 <= len(data):
+                    data[e[0]:e[0] + len(e[2]) // 2] = bytes(len(e[2]) // 2)
+    return bytes(data)
+
+
+def module_states(p, selected, changes, actions=()):
+    """{module: "new" or "changed"} for the modules whose own part this run changes.
+
+    Many modules share one file (a configuration file, the Fluidd page, the screen program), so the owners of a changed
+    file are not enough: each module's own lines or patch are looked for in the printer's file and in the new one. A
+    change that cannot be assigned names every module of that file rather than none."""
+    by_id = {m["id"]: m for m in selected}
+
+    def spec_of(mid, path):
+        return by_id[mid].get("files", {}).get(path)
+
+    wanted = [path for path, _, kind, mods in changes if kind not in ("new", "replace")
+              and any(spec_of(mid, path) is not None and "source" not in spec_of(mid, path) for mid in mods)]
+    reads = p.read_many(wanted) if wanted and hasattr(p, "read_many") else {}
+    for path in wanted:
+        if path not in reads:
+            reads[path] = p.read(path)
+    touched, present = set(), set()
+    for path, new, kind, mods in changes:
+        parts = {}
+        for mid in mods:
+            spec = spec_of(mid, path)
+            if kind in ("new", "replace") or spec is None:  # not there yet, QIDI's own file, or a generated one
+                parts[mid] = (True, False)
+            elif "source" in spec:
+                parts[mid] = (True, True)  # an earlier version of the module's own file
+            elif reads[path] is None:
+                parts[mid] = (True, False)
+            elif spec.get("byte_edits"):
+                parts[mid] = (not has_byte_edits(reads[path], {"byte_edits": spec["byte_edits"]}),
+                              has_byte_edits(reads[path], spec))
+            else:
+                others = [spec_of(other, path) or {} for other in mods if other != mid]
+                if spec.get("edits"):
+                    parts[mid] = _edit_state(reads[path], new, spec, kind == "upgrade", others)
+                else:  # the whole program is built (screen-program); the other modules only patch it
+                    parts[mid] = (_outside_patches(reads[path], others) != _outside_patches(new, others), True)
+        if not any(t for t, _ in parts.values()):
+            parts = {mid: (True, True) for mid in parts}
+        touched.update(mid for mid, (t, _) in parts.items() if t)
+        present.update(mid for mid, (_, here) in parts.items() if here)
+    changed_paths = {path for path, _, _, _ in changes}
+    present.update(mid for mid, m in by_id.items() if any(path not in changed_paths for path in m.get("files", {})))
+    ours_here = bool(present) or bool(getattr(changes, "already_ours", 0))
+    touched.update(mid for mid, action in actions if is_state_action(action))
+    return {mid: "changed" if mid in present or (ours_here and not by_id[mid].get("files")) else "new"
+            for mid in by_id if mid in touched}
+
+
+def fixes(n, which=""):
+    return "%d %s%s" % (n, which, "fix" if n == 1 else "fixes")
+
+
+def show_window(selected, states, restarts, retired=()):
+    print()
+    if states or retired:
+        print("What will change:\n")
+    groups = list(GROUPS) + sorted({m.get("group", "Other") for m in selected} - set(GROUPS))
+    for group in groups:
+        named = [(m, states[m["id"]]) for m in selected if m.get("group", "Other") == group and m["id"] in states]
+        if not named:
+            continue
+        if len(states) <= LIST_LIMIT:
+            print("  " + group)
+            for m, state in named:
+                print("    %s %-48s %s" % ("+" if state == "new" else "*", m.get("short", m["id"]), state))
+        else:
+            counts = [(sum(1 for _, s in named if s == state), state) for state in ("new", "changed")]
+            print("  %-28s %s" % (group, ", ".join("%d %s" % c for c in counts if c[0])))
+    if retired:
+        print("  No longer part of the project")
+        for m, _ in retired:
+            print("    - %-48s removed" % m["id"])
+    if states or retired:
+        print()
+        if len(selected) > len(states):
+            print("  %s: already up to date" % fixes(len(selected) - len(states), "other "))
+    else:
+        print("Everything is up to date: %s." % fixes(len(selected)))
+    if restarts:
+        print("  Restarts: %s" % ", ".join(RESTART_NAMES.get(r, r) for r in restarts))
+
+
+def show_plan(p, selected, host, retired=()):
+    """Show what would change; returns (changes, resumed, actions)."""
+    with warnings.catch_warnings(record=True) as caught:  # QIDI's own code warns while it is checked
+        warnings.simplefilter("always")
+        changes = plan(p, selected)
+    for w in caught:
+        detail("Python warning: %s:%s: %s" % (w.filename, w.lineno, w.message))
     resumed = unfinished_modules(host, BACKUPS, p)
     if resumed:
         print("The last install stopped before the end - its restarts are done in this run.")
     actions = pending_actions(p, selected, changes, resumed)
     for path, _, kind, mods in changes:
-        print("  %-9s %s  (%s)" % (kind, path, ", ".join(mods)))
+        detail("  %-9s %s  (%s)" % (kind, path, ", ".join(mods)))
     for mid, action in actions:
-        print("  action    %s  (%s)" % (describe_action(action), mid))
-    print("%d file(s) to change, %d action(s), %d module(s)." % (len(changes), len(actions), len(selected)))
+        detail("  action    %s  (%s)" % (describe_action(action), mid))
+    for m, present in retired:
+        for path in present:
+            detail("  %-9s %s  (%s, no longer part of the project)" % ("remove", path, m["id"]))
+    detail("%d file(s) to change, %d action(s), %d module(s)." % (len(changes), len(actions), len(selected)))
+    states = module_states(p, selected, changes, actions)
+    for m in selected:
+        if m["id"] in states:
+            detail("  %-9s %s  (%s)" % (states[m["id"]], m.get("short", m["id"]), m["id"]))
+    touched = {mid for _, _, _, mods in changes for mid in mods} | set(resumed)
+    wanted = {r for m in selected for r in m.get("restart", []) if m["id"] in touched}
+    show_window(selected, states, [name for name in RESTART_ORDER if name in wanted], retired)
+    if has_log() and sys.stdout.path:
+        print("  Details: %s" % short_path(sys.stdout.path))
+    print()
     return changes, resumed, actions
 
 
@@ -1843,8 +2009,8 @@ LOGS = REPO / "logs"
 
 class _Tee(io.TextIOBase):
     """Everything printed also goes to a log file, so a message survives a closed window."""
-    def __init__(self, stream, log):
-        self.stream, self.log = stream, log
+    def __init__(self, stream, log, path=None):
+        self.stream, self.log, self.path = stream, log, path
 
     def isatty(self):  # progress() counts up only in a window
         return self.stream.isatty()
@@ -1853,12 +2019,15 @@ class _Tee(io.TextIOBase):
         self.stream.write(text)
         if text.startswith("\r") and not text.endswith("\n"):
             return len(text)  # a progress line that is still counting: only its last state goes in the log
+        self.log_only(text)
+        return len(text)
+
+    def log_only(self, text):
         try:
             self.log.write(text)
             self.log.flush()
         except (OSError, ValueError):
             pass
-        return len(text)
 
     def flush(self):
         self.stream.flush()
@@ -1871,8 +2040,8 @@ def _start_log(command):
         log = open(path, "w", encoding="utf-8")
     except OSError:
         return None
-    sys.stdout = _Tee(sys.stdout, log)
-    sys.stderr = _Tee(sys.stderr, log)
+    sys.stdout = _Tee(sys.stdout, log, path)
+    sys.stderr = _Tee(sys.stderr, log, path)
     return path
 
 
@@ -1906,7 +2075,7 @@ def main(argv=None):
     log_path = _start_log(args.command) if argv is None else None
     print("QIDI Q2 02.04 Tweaked", VERSION)
     if log_path:
-        print("Log (no password in it):", log_path)
+        detail("Log (no password in it): %s" % log_path)
     p = None
     try:
         p = SSHPrinter.open(args.host, args.user, args.port)
@@ -1933,11 +2102,8 @@ def main(argv=None):
         if args.notify == "yes" and "phone-notifications" not in extra:
             extra.append("phone-notifications")
         selected = keep_installed(p, select(args.skip, extra), args.skip)
-        changes, resumed, actions = show_plan(p, selected, args.host)
         retired = find_retired(p)
-        for m, present in retired:
-            for path in present:
-                print("  %-9s %s  (%s, no longer part of the project)" % ("remove", path, m["id"]))
+        changes, resumed, actions = show_plan(p, selected, args.host, retired)
         if args.command == "plan":
             return 0
         if changes or actions or resumed or retired:
@@ -1988,11 +2154,15 @@ def main(argv=None):
         return 0
     except (InstallError, build.BuildError) as exc:
         print("STOPPED:", exc)
+        if has_log() and sys.stdout.path:
+            print("Full log: %s" % short_path(sys.stdout.path))
         return 1
     except Exception:
         import traceback
         traceback.print_exc()
         print("STOPPED: unexpected error (details above and in the log).")
+        if has_log() and sys.stdout.path:
+            print("Full log: %s" % short_path(sys.stdout.path))
         return 1
     finally:
         if p is not None:

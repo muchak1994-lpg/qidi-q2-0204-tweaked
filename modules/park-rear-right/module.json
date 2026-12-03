@@ -1,5 +1,7 @@
 {
  "id": "park-rear-right",
+ "group": "Printing and movement",
+ "short": "Parking at the rear right",
  "order": 115,
  "title": "Park at the rear right after a print or a stop (camera sees the bed)",
  "files": {

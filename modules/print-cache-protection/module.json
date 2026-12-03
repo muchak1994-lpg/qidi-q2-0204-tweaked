@@ -1,5 +1,7 @@
 {
  "id": "print-cache-protection",
+ "group": "Printer screen",
+ "short": "File info at print start, cache protected",
  "order": 9,
  "title": "Print start: protected print cache, and file info (thumbnail, time) shown on the screen",
  "files": {

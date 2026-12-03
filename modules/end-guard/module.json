@@ -1,5 +1,7 @@
 {
  "id": "end-guard",
+ "group": "Printing and movement",
+ "short": "Chamber heater and fans off at the end",
  "order": 116,
  "title": "End guard: chamber heater and fans off at print end and when drying finishes",
  "files": {

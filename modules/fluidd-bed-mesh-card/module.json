@@ -1,5 +1,7 @@
 {
  "id": "fluidd-bed-mesh-card",
+ "group": "Fluidd",
+ "short": "Bed mesh card on the dashboard",
  "order": 119,
  "title": "Fluidd: the bed mesh card on the dashboard (load a mesh after homing and see the deviations)",
  "files": {},

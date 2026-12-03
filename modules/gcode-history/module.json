@@ -1,5 +1,7 @@
 {
  "id": "gcode-history",
+ "group": "Fluidd",
+ "short": "Console history keeps long commands whole",
  "order": 29,
  "title": "Console history: keep multi-line commands as one entry",
  "files": {

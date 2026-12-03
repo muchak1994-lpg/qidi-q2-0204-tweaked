@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 muchak1994-lpg (QIDI Q2 02.04 Tweaked) - with Claude (Anthropic) and Codex "Stefan" (OpenAI)
+"""The installer window: a short list of what changes, by module name; file paths and commands go to the log file.
+
+Run:  python tests/test_install_window.py
+"""
+import io
+import json
+import sys
+import tempfile
+import shutil
+import unittest
+import warnings
+from contextlib import redirect_stdout
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_install import FakePrinter  # noqa: E402
+import build  # noqa: E402
+import firmware  # noqa: E402
+import install  # noqa: E402
+
+CFG = "/home/qidi/printer_data/config/shared.cfg"
+PAGE = "/home/qidi/fluidd/index.html"
+PROG = "/home/qidi/QIDI_Client/bin/program"
+OWN = "/home/qidi/q2-new/tool.sh"
+
+
+def mod(mid, short, group, files=None, **more):
+    return dict({"id": mid, "short": short, "group": group, "files": files or {}}, **more)
+
+
+def changes(*items):
+    plan = install.Plan()
+    plan.extend(items)
+    return plan
+
+
+class RealModulesTest(unittest.TestCase):
+    def test_every_module_has_a_short_name_and_a_known_group(self):
+        mods = build.load_modules()
+        for m in mods:
+            self.assertIn(m.get("group"), install.GROUPS, m["id"])
+            self.assertTrue(m.get("short"), m["id"])
+            self.assertLessEqual(len(m["short"]), 48, m["id"] + ": " + m["short"])
+        names = [m["short"] for m in mods]
+        self.assertEqual(sorted(names), sorted(set(names)), "two modules with one name")
+
+
+class ModuleStatesTest(unittest.TestCase):
+    """Many modules share one file: only the module whose own part changes is named."""
+
+    def states(self, mods, plan, files, actions=()):
+        return install.module_states(FakePrinter(files), mods, plan, list(actions))
+
+    def shared(self, mid, old, new, **spec):
+        return mod(mid, mid, "Fluidd", {CFG: dict({"base": "printer", "edits": [[old, new]]}, **spec)})
+
+    def test_a_shared_file_names_only_the_module_that_is_not_on_the_printer_yet(self):
+        a = self.shared("a", "[one]\n", "[one]\nadded_by_a: 1\n")
+        b = self.shared("b", "[two]\n", "[two]\nadded_by_b: 1\n")
+        before = b"[one]\r\nadded_by_a: 1\r\n[two]\r\n"
+        after = b"[one]\r\nadded_by_a: 1\r\n[two]\r\nadded_by_b: 1\r\n"
+        got = self.states([a, b], changes((CFG, after, "config", ["a", "b"])), {CFG: before})
+        self.assertEqual(got, {"b": "new"})
+
+    def test_an_earlier_version_on_the_printer_is_a_change(self):
+        a = self.shared("a", "[one]\n", "[one]\nvalue: 2\n", previous=[[["[one]\n", "[one]\nvalue: 1\n"]]])
+        b = self.shared("b", "[two]\n", "[two]\nadded_by_b: 1\n")
+        before = b"[one]\nvalue: 1\n[two]\nadded_by_b: 1\n"
+        after = b"[one]\nvalue: 2\n[two]\nadded_by_b: 1\n"
+        got = self.states([a, b], changes((CFG, after, "config", ["a", "b"])), {CFG: before})
+        self.assertEqual(got, {"a": "changed"})
+
+    def test_a_page_in_one_long_line(self):
+        a = mod("a", "a", "Fluidd", {PAGE: {"edits": [["</head>", "<s src=a.js?v=2></s></head>"]]}})
+        b = mod("b", "b", "Fluidd", {PAGE: {"edits": [["</body>", "<s src=b.js></s></body>"]]}})
+        before = b"<head><s src=a.js?v=1></s></head><body><s src=b.js></s></body>"
+        after = b"<head><s src=a.js?v=2></s></head><body><s src=b.js></s></body>"
+        got = self.states([a, b], changes((PAGE, after, "upgrade", ["a", "b"])), {PAGE: before})
+        self.assertEqual(list(got), ["a"])
+
+    def test_a_module_that_builds_on_another_ones_lines_is_new_on_a_first_install(self):
+        a = self.shared("a", "[x]\n", "[x]\nfrom_a\n")
+        b = self.shared("b", "from_a\n", "from_a\nfrom_b\n")
+        got = self.states([a, b], changes((CFG, b"[x]\nfrom_a\nfrom_b\n", "config", ["a", "b"])), {CFG: b"[x]\n"})
+        self.assertEqual(got, {"a": "new", "b": "new"})
+
+    def test_replaced_text_of_a_version_no_longer_listed_is_a_change(self):
+        a = mod("a", "a", "Fluidd", {PAGE: {"edits": [["qidi-text", "our-text-2"]]}})
+        got = self.states([a], changes((PAGE, b"x our-text-2 y", "upgrade", ["a"])), {PAGE: b"x our-text-1 y"})
+        self.assertEqual(got, {"a": "changed"})
+
+    def test_a_patched_program_names_the_patch_that_is_missing(self):
+        gen = mod("rebuilt", "rebuilt", "Printer screen", {PROG: {"generator": "x"}})
+        a = mod("a", "a", "Printer screen", {PROG: {"byte_edits": [[2, "0000", "aaaa"]]}})
+        b = mod("b", "b", "Printer screen", {PROG: {"byte_edits": [[6, "0000", "bbbb"]]}})
+        before = bytes.fromhex("1111aaaa111100001111")
+        after = bytes.fromhex("1111aaaa1111bbbb1111")
+        got = self.states([gen, a, b], changes((PROG, after, "upgrade", ["rebuilt", "a", "b"])), {PROG: before})
+        self.assertEqual(got, {"b": "new"})
+
+    def test_qidis_own_file_means_everything_in_it_is_new_and_nothing_is_read(self):
+        a = mod("a", "a", "Fluidd", {PAGE: {"edits": [["x", "y"]]}})
+        printer = FakePrinter({})
+        printer.read = lambda path: self.fail("a first install must not read every file once more")
+        got = install.module_states(printer, [a], changes((PAGE, b"y", "replace", ["a"])), [])
+        self.assertEqual(got, {"a": "new"})
+
+    def test_a_file_of_the_modules_own(self):
+        a = mod("a", "a", "System and network", {OWN: {"source": "tool.sh"}})
+        self.assertEqual(self.states([a], changes((OWN, b"2", "new", ["a"])), {}), {"a": "new"})
+        self.assertEqual(self.states([a], changes((OWN, b"2", "upgrade", ["a"])), {OWN: b"1"}), {"a": "changed"})
+
+    def test_a_setting_alone_is_a_change_on_a_printer_that_has_our_fixes(self):
+        have = mod("have", "have", "Fluidd", {OWN: {"source": "tool.sh"}})
+        setting = mod("setting", "setting", "Fluidd")
+        action = ("setting", ["moonraker-db", "fluidd", "console.consoleFilters", "[]"])
+        self.assertEqual(self.states([have, setting], changes(), {OWN: b"2"}, [action]), {"setting": "changed"})
+        got = self.states([have, setting], changes((OWN, b"2", "new", ["have"])), {}, [action])
+        self.assertEqual(got, {"have": "new", "setting": "new"})
+
+    def test_a_restart_after_a_change_does_not_name_a_module(self):
+        a = mod("a", "a", "Fluidd", {OWN: {"source": "tool.sh"}})
+        got = self.states([a], changes(), {OWN: b"2"}, [("a", ["systemctl", "daemon-reload"])])
+        self.assertEqual(got, {})
+
+    def test_a_change_that_cannot_be_assigned_names_every_module_of_the_file(self):
+        a = self.shared("a", "[one]\n", "[one]\nadded_by_a: 1\n")
+        b = self.shared("b", "[two]\n", "[two]\nadded_by_b: 1\n")
+        before = b"[one]\nadded_by_a: 1\n[two]\nadded_by_b: 1\nleft over\n"
+        after = b"[one]\nadded_by_a: 1\n[two]\nadded_by_b: 1\n"
+        got = self.states([a, b], changes((CFG, after, "config", ["a", "b"])), {CFG: before})
+        self.assertEqual(got, {"a": "changed", "b": "changed"})
+
+
+class WindowTest(unittest.TestCase):
+    """show_plan, with the plan itself given."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        saved = (install.plan, install.unfinished_modules)
+        self.addCleanup(lambda: (setattr(install, "plan", saved[0]), setattr(install, "unfinished_modules", saved[1])))
+        install.unfinished_modules = lambda *a: set(self.resumed)
+        install.plan = self.fake_plan
+        self.resumed, self.plan = set(), changes()
+        self.printer = FakePrinter({})
+        self.mods = [mod("wake", "Screen wakes at a print start", "Printer screen",
+                         {OWN: {"source": "tool.sh"}}, restart=["qidi-client", "klipper"]),
+                     mod("icon", "Drying icon in the top bar", "Fluidd", {PAGE: {"edits": [["x", "y"]]}})]
+        self.mods += [mod("other%d" % n, "Other fix %d" % n, "Klipper stability") for n in range(80)]
+
+    def fake_plan(self, p, selected, built=None):
+        return self.plan
+
+    def show(self, retired=(), logged=True):
+        screen, log = io.StringIO(), io.StringIO()
+        out = install._Tee(screen, log, install.REPO / "logs" / "plan-1.txt") if logged else screen
+        with redirect_stdout(out):
+            result = install.show_plan(self.printer, self.mods, "h", retired)
+        return screen.getvalue(), log.getvalue(), result
+
+    def test_a_small_update_is_a_short_list_by_name(self):
+        self.printer.files[PAGE] = [b"head old", "qidi", "qidi", "644"]
+        self.plan = changes((OWN, b"2", "new", ["wake"]), (PAGE, b"head new", "upgrade", ["icon"]))
+        screen, log, _ = self.show()
+        self.assertEqual(screen.strip().split("\n"), [
+            "What will change:",
+            "",
+            "  Printer screen",
+            "    + %-48s new" % "Screen wakes at a print start",
+            "  Fluidd",
+            "    * %-48s changed" % "Drying icon in the top bar",
+            "",
+            "  80 other fixes: already up to date",
+            "  Restarts: Klipper, printer screen",
+            "  Details: %s" % (Path("logs") / "plan-1.txt"),
+        ])
+        for text in (OWN, PAGE, "82 module(s)"):
+            self.assertIn(text, log)
+            self.assertNotIn(text, screen)
+        self.assertIn("Screen wakes at a print start", log)
+
+    def test_a_first_install_is_counted_by_group(self):
+        self.mods = [mod("s%d" % n, "Screen fix %d" % n, "Printer screen", {"/a/%d" % n: {"source": "x"}})
+                     for n in range(12)]
+        self.mods += [mod("f%d" % n, "Fluidd fix %d" % n, "Fluidd", {"/b/%d" % n: {"source": "x"}})
+                      for n in range(14)]
+        self.plan = changes(*[(path, b"1", "new", [m["id"]]) for m in self.mods for path in m["files"]])
+        screen, log, _ = self.show()
+        self.assertIn("  %-28s %s\n" % ("Printer screen", "12 new"), screen)
+        self.assertIn("  %-28s %s\n" % ("Fluidd", "14 new"), screen)
+        self.assertNotIn("Screen fix 3", screen)
+        self.assertIn("Screen fix 3", log)
+        self.assertNotIn("other fixes", screen)
+        self.assertLess(len(screen.split("\n")), 12)
+
+    def test_one_other_fix_is_not_called_fixes(self):
+        self.mods = self.mods[:3]
+        self.plan = changes((OWN, b"2", "new", ["wake"]), (PAGE, b"y", "replace", ["icon"]))
+        screen, _, _ = self.show()
+        self.assertIn("  1 other fix: already up to date\n", screen)
+
+    def test_nothing_to_change(self):
+        screen, _, result = self.show()
+        self.assertIn("Everything is up to date: 82 fixes.", screen)
+        self.assertNotIn("What will change", screen)
+        self.assertEqual((list(result[0]), result[2]), ([], []))
+
+    def test_a_module_that_left_the_project_is_in_the_list(self):
+        retired = [(install.RETIRED[0], list(install.RETIRED[0]["files"]))]
+        screen, log, _ = self.show(retired)
+        self.assertIn("    - %-48s removed" % "algo-app-recycle", screen)
+        self.assertNotIn("/etc/systemd/system", screen)
+        self.assertIn("/etc/systemd/system/q2-algo-recycle.service", log)
+
+    def test_without_a_log_file_the_details_stay_on_screen(self):
+        self.plan = changes((OWN, b"2", "new", ["wake"]))
+        screen, _, _ = self.show(logged=False)
+        self.assertIn(OWN, screen)
+        self.assertNotIn("Details:", screen)
+
+    def test_warnings_about_qidis_code_go_to_the_log(self):
+        def noisy(p, selected, built=None):
+            warnings.warn_explicit('"\\s" is an invalid escape sequence', SyntaxWarning, "/x/gcode.py", 432)
+            return changes()
+
+        install.plan = noisy
+        errors = io.StringIO()
+        saved, sys.stderr = sys.stderr, errors
+        try:
+            screen, log, _ = self.show()
+        finally:
+            sys.stderr = saved
+        self.assertNotIn("invalid escape", screen + errors.getvalue())
+        self.assertIn("invalid escape", log)
+
+
+class InstallOutputTest(unittest.TestCase):
+    """While it installs: counters and the restarts on screen, every command in the log."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        saved = firmware.load_index
+        self.addCleanup(lambda: setattr(firmware, "load_index", saved))
+        firmware.load_index = lambda: {"files": {}}  # GitHub's test run has no QIDI package
+        self.mods = [mod("wake", "Wake", "Printer screen", {OWN: {"source": "tool.sh"}}, restart=["klipper"],
+                         actions=[["systemctl", "daemon-reload"]])]
+
+    def run_install(self, logged):
+        screen, log = io.StringIO(), io.StringIO()
+        out = install._Tee(screen, log, install.REPO / "logs" / "install-1.txt") if logged else screen
+        printer = FakePrinter({})
+        with redirect_stdout(out):
+            install.do_install(printer, self.mods, changes((OWN, b"2", "new", ["wake"])), "h",
+                               backups=self.tmp / ("b%d" % logged), resumed=set())
+        return screen.getvalue(), log.getvalue()
+
+    def test_in_a_window(self):
+        screen, log = self.run_install(True)
+        self.assertNotIn("Done: systemctl", screen)
+        self.assertIn("Done: systemctl daemon-reload", log)
+        self.assertIn("Settings and services 1/1", screen)
+        self.assertIn("Restarted: Klipper\n", screen)
+        self.assertIn("Restarted klipper", log)
+        self.assertTrue(screen.rstrip().endswith("Done."), screen)
+
+    def test_on_the_printer_itself_every_line_stays_in_its_journal(self):
+        screen, _ = self.run_install(False)
+        self.assertIn("Done: systemctl daemon-reload", screen)
+        self.assertIn("Restarted klipper", screen)
+        self.assertNotIn("Settings and services", screen)
+
+
+if __name__ == "__main__":
+    unittest.main()

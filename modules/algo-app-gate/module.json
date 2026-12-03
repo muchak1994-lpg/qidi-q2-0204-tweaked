@@ -1,5 +1,7 @@
 {
  "id": "algo-app-gate",
+ "group": "Camera AI",
+ "short": "Dark frames skip the noodle check",
  "order": 153,
  "title": "AI service: dark camera frames (case light off) are not shown to the noodle model (runs inside the service)",
  "files": {

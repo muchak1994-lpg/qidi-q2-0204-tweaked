@@ -1,5 +1,7 @@
 {
  "id": "timelapse-capture-recovery",
+ "group": "Fluidd",
+ "short": "Timelapse survives a failed frame",
  "order": 13,
  "title": "Timelapse: a failed frame capture no longer stops the timelapse",
  "files": {

@@ -1,5 +1,7 @@
 {
  "id": "mcu-ack-timeout",
+ "group": "Klipper stability",
+ "short": "Clear error instead of a board hang",
  "order": 12,
  "title": "MCU: clear \"No communication with MCU\" error instead of a hang",
  "files": {

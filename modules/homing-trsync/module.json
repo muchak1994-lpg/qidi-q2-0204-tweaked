@@ -1,5 +1,7 @@
 {
  "id": "homing-trsync",
+ "group": "Klipper stability",
+ "short": "Z homing timing between the two boards",
  "order": 132,
  "title": "Homing with two boards (Z by the nozzle sensor): trsync timing fixes (Klipper 8e6e467e, 29d4ec2d)",
  "files": {

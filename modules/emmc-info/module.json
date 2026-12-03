@@ -1,5 +1,7 @@
 {
  "id": "emmc-info",
+ "group": "Fluidd",
+ "short": "Correct storage (eMMC) information",
  "order": 24,
  "title": "Correct eMMC information in Fluidd",
  "files": {

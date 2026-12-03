@@ -1,5 +1,7 @@
 {
  "id": "send-and-print-guard",
+ "group": "Fluidd",
+ "short": "Upload & Print fix stays in place",
  "order": 1,
  "title": "Fluidd \"Upload & Print\": guard that keeps the fix in place (runs at boot and nightly)",
  "files": {

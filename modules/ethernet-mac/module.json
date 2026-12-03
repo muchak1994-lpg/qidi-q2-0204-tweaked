@@ -1,5 +1,7 @@
 {
  "id": "ethernet-mac",
+ "group": "System and network",
+ "short": "Ethernet: own address from the first boot",
  "order": 35,
  "title": "Ethernet: the printer's own MAC address from the first moment of boot (QIDI #28)",
  "files": {},

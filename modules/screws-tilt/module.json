@@ -1,5 +1,7 @@
 {
  "id": "screws-tilt",
+ "group": "Printing and movement",
+ "short": "Bed screws tilt helper",
  "order": 29,
  "title": "Bed screws tilt helper",
  "files": {

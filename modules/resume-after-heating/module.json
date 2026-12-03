@@ -1,5 +1,7 @@
 {
  "id": "resume-after-heating",
+ "group": "Printing and movement",
+ "short": "Resume: purge only with a hot nozzle",
  "order": 7,
  "title": "Resume: purge only after the nozzle is hot again",
  "files": {

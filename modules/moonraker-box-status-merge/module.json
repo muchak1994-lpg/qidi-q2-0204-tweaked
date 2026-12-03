@@ -1,5 +1,7 @@
 {
  "id": "moonraker-box-status-merge",
+ "group": "QIDI Box and drying",
+ "short": "Box and drying status kept complete",
  "order": 119,
  "title": "Moonraker: BOX and drying status kept complete (nested updates merged, as QIDI 03.02)",
  "files": {

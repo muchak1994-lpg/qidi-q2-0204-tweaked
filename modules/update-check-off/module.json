@@ -1,5 +1,7 @@
 {
  "id": "update-check-off",
+ "group": "Printer screen",
+ "short": "No QIDI firmware update popup",
  "order": 112,
  "title": "Firmware update check off in the screen program (no \"new firmware\" popup)",
  "files": {

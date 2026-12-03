@@ -1,5 +1,7 @@
 {
  "id": "fuzzy-skin-extrusion",
+ "group": "Printing and movement",
+ "short": "Fuzzy skin keeps the slicer's extrusion",
  "order": 32,
  "title": "Fuzzy skin (extrusion mode): keep slicer E targets",
  "files": {

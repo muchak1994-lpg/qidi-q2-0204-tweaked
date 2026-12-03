@@ -1,5 +1,7 @@
 {
  "id": "serialqueue-clock-margin",
+ "group": "Klipper stability",
+ "short": "Wider margin against clock overflow",
  "order": 134,
  "title": "Serial queue: wider margin against 31-bit clock overflow (Klipper 867d73f0)",
  "files": {

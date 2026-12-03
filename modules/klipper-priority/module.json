@@ -1,5 +1,7 @@
 {
  "id": "klipper-priority",
+ "group": "System and network",
+ "short": "Klipper gets the processor first",
  "order": 119,
  "title": "Klipper gets the CPU first (Nice=-10)",
  "files": {

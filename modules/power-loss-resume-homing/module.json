@@ -1,5 +1,7 @@
 {
  "id": "power-loss-resume-homing",
+ "group": "Printing and movement",
+ "short": "Power-loss resume: no stop while homing",
  "order": 142,
  "title": "Power-loss resume: no Klipper shutdown while homing X/Y (QIDITECH/klipper #18)",
  "files": {

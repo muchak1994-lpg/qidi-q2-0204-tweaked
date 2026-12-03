@@ -1,5 +1,7 @@
 {
  "id": "printer-screen-touch",
+ "group": "Fluidd",
+ "short": "'Printer screen' window: touch",
  "order": 151,
  "title": "Fluidd: click in the 'Printer screen' window to touch the printer's real screen (off in every new window)",
  "files": {

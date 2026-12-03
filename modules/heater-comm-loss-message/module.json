@@ -1,5 +1,7 @@
 {
  "id": "heater-comm-loss-message",
+ "group": "Klipper stability",
+ "short": "Lost board reported as lost board",
  "order": 133,
  "title": "Lost board connection reported as such, not as a heater error first (Klipper 46912431)",
  "files": {

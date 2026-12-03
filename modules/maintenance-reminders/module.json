@@ -1,5 +1,7 @@
 {
  "id": "maintenance-reminders",
+ "group": "Phone, notices and updates",
+ "short": "Maintenance reminders",
  "order": 146,
  "title": "Maintenance reminders: after a print, extra screen windows (and phone messages) for the X/Y rails every 100 print hours and the Z screws and fans every 300",
  "files": {

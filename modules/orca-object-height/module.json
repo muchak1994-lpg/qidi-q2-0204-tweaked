@@ -1,5 +1,7 @@
 {
  "id": "orca-object-height",
+ "group": "Fluidd",
+ "short": "Object height and layers from the slicer",
  "order": 10,
  "title": "Object height and layers from Orca/QIDI Studio metadata, not from parking moves",
  "files": {

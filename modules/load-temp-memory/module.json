@@ -1,5 +1,7 @@
 {
  "id": "load-temp-memory",
+ "group": "QIDI Box and drying",
+ "short": "Old filament purged at its own temperature",
  "order": 125,
  "title": "Filament load after a hotter material: old material pushed out at its own temperature (QIDI_Q2 #26)",
  "files": {

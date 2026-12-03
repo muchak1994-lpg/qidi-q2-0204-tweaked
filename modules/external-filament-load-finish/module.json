@@ -1,5 +1,7 @@
 {
  "id": "external-filament-load-finish",
+ "group": "Printing and movement",
+ "short": "Filament load ends with fan and heater off",
  "order": 17,
  "title": "External filament load: turn fan and heater off when done",
  "files": {

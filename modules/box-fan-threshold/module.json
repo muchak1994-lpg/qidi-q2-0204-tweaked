@@ -1,5 +1,7 @@
 {
  "id": "box-fan-threshold",
+ "group": "QIDI Box and drying",
+ "short": "Your own Box heater fan threshold",
  "order": 121,
  "title": "QIDI Box: heater fan threshold of your own that survives the screen rewriting box.cfg (QIDI_Q2 #25)",
  "files": {

@@ -1,5 +1,7 @@
 {
  "id": "dns-fallback-global",
+ "group": "System and network",
+ "short": "Fallback DNS: 1.1.1.1 and 8.8.8.8",
  "order": 118,
  "title": "Network: fallback DNS 1.1.1.1 and 8.8.8.8 instead of Chinese public DNS (as QIDI 03.02)",
  "files": {},

@@ -1,5 +1,7 @@
 {
  "id": "journal-retention",
+ "group": "System and network",
+ "short": "System log kept 7 days",
  "order": 130,
  "title": "System log kept 7 days, max 2 GB (diagnostics)",
  "files": {

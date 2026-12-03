@@ -1,5 +1,7 @@
 {
  "id": "firmware-download-guard",
+ "group": "System and network",
+ "short": "Firmware downloads blocked",
  "order": 13,
  "title": "Firmware updates blocked: the download folder is made read-only (immutable flag)",
  "files": {},

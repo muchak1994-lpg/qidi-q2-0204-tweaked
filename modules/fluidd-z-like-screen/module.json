@@ -1,5 +1,7 @@
 {
  "id": "fluidd-z-like-screen",
+ "group": "Fluidd",
+ "short": "Z arrows move the bed like the screen",
  "order": 117,
  "title": "Fluidd: the Z arrows move the bed like the printer's screen (down = bed down)",
  "files": {},

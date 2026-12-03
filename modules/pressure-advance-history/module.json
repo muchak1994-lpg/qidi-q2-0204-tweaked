@@ -1,5 +1,7 @@
 {
  "id": "pressure-advance-history",
+ "group": "Klipper stability",
+ "short": "Memory leak at extruder reset",
  "order": 3,
  "title": "Free pressure-advance history on extruder reset (memory leak)",
  "files": {

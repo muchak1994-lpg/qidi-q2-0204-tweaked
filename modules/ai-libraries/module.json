@@ -1,5 +1,7 @@
 {
  "id": "ai-libraries",
+ "group": "Camera AI",
+ "short": "AI libraries, MEDIUM8 and AI autostart",
  "order": 2,
  "title": "Camera AI: the missing Python libraries (from PyPI / Debian, checked by SHA-256), MEDIUM8 detection and AI autostart",
  "sources": "sources.json",

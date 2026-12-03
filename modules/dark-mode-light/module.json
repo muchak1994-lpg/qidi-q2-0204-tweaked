@@ -1,5 +1,7 @@
 {
  "id": "dark-mode-light",
+ "group": "Printer screen",
+ "short": "Dark mode: light off also pauses AI checks",
  "order": 122,
  "title": "Dark mode: light off during a print = light and spaghetti detection off until the print ends",
  "files": {

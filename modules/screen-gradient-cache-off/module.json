@@ -1,5 +1,7 @@
 {
  "id": "screen-gradient-cache-off",
+ "group": "Printer screen",
+ "short": "No stale grey button after drying",
  "order": 130,
  "title": "Screen: colour gradients are always drawn fresh (no stale grey Start button after drying)",
  "files": {

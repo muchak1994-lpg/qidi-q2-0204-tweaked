@@ -1,5 +1,7 @@
 {
  "id": "zram-swap",
+ "group": "System and network",
+ "short": "Compressed memory swap (tweaked kernel)",
  "order": 138,
  "title": "Memory: swap in compressed RAM (zram) and a check of the AI service limits, for the tweaked \"v6\" kernel",
  "files": {

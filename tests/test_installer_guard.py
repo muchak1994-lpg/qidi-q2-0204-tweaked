@@ -265,7 +265,7 @@ class KeepInstalledTest(Base):
         seen = []
         saved = (install.SSHPrinter.open, install.show_plan)
         install.SSHPrinter.open = classmethod(lambda cls, *a: self.p)
-        install.show_plan = lambda p, selected, host: seen.append([m["id"] for m in selected]) or ([], set(), [])
+        install.show_plan = lambda p, selected, host, retired=(): seen.append([m["id"] for m in selected]) or ([], set(), [])
         self.p.close = lambda: None
         try:
             self.assertEqual(self.quiet(install.main, ["plan", "--host", "h"]), 0)
@@ -290,7 +290,7 @@ class NotificationsOnUpdateTest(Base):
         configured = []
         saved = (install.SSHPrinter.open, install.show_plan, install.configure_notify)
         install.SSHPrinter.open = classmethod(lambda cls, *a: self.p)
-        install.show_plan = lambda p, selected, host: ([], set(), [])
+        install.show_plan = lambda p, selected, host, retired=(): ([], set(), [])
         install.configure_notify = lambda p, host: configured.append(host)
         try:
             argv = ["install", "--host", "h", "--toolhead", "no", "--tailscale", "no", "--orca", "no"]
@@ -369,15 +369,14 @@ class RetiredModuleTest(Base):
         return [path for path in (self.UNIT, self.SCRIPT) if path in self.p.files]
 
     def run_main(self, command="install", answer="yes"):
-        saved = (install.SSHPrinter.open, install.show_plan)
+        saved = install.SSHPrinter.open
         install.SSHPrinter.open = classmethod(lambda cls, *a: self.p)
-        install.show_plan = lambda p, selected, host: ([], set(), [])
         install.input = lambda question: self.asked.append(question) or answer
         try:
             argv = [command, "--host", "h", "--toolhead", "no", "--tailscale", "no", "--orca", "no"]
             return self.quiet(install.main, argv)
         finally:
-            install.SSHPrinter.open, install.show_plan = saved
+            install.SSHPrinter.open = saved
             del install.input
 
     def test_an_update_stops_the_service_and_removes_its_files(self):
@@ -573,7 +572,7 @@ class UpdateOnThePrinterTest(Base):
         self.asked, self.installed = [], []
         saved = (install.SSHPrinter.open, install.show_plan, install.do_install)
         install.SSHPrinter.open = classmethod(lambda cls, *a: self.p)
-        install.show_plan = lambda p, selected, host: (list(self.changes), set(), [])
+        install.show_plan = lambda p, selected, host, retired=(): (list(self.changes), set(), [])
         install.do_install = lambda *a, **kw: self.installed.append(self.p.read(PENDING))
         self.addCleanup(lambda: setattr(install, "do_install", saved[2]))
         self.addCleanup(lambda: setattr(install, "show_plan", saved[1]))

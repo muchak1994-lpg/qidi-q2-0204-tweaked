@@ -1,5 +1,7 @@
 {
  "id": "z-home-guard",
+ "group": "Printing and movement",
+ "short": "Home Z only over the build plate",
  "order": 116,
  "title": "'Home Z' on its own only with the nozzle over the build plate (X and Y homed)",
  "files": {

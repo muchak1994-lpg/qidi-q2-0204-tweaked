@@ -1,5 +1,7 @@
 {
  "id": "algo-app-stream-decrypt",
+ "group": "Camera AI",
+ "short": "AI model loaded with less memory",
  "order": 156,
  "title": "AI service: the AI model is decrypted block by block, and given back after a print without a restart (runs inside the service)",
  "files": {

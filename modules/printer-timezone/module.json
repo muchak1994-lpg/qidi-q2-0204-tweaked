@@ -1,5 +1,7 @@
 {
  "id": "printer-timezone",
+ "group": "System and network",
+ "short": "Printer clock in your time zone",
  "order": 14,
  "title": "Printer clock in the time zone of your PC (the installer sets it)",
  "files": {},

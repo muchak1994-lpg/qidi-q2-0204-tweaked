@@ -1,5 +1,7 @@
 {
  "id": "screen-gcode-print-button",
+ "group": "Printer screen",
+ "short": "Print button works for plain .gcode files",
  "order": 136,
  "title": "Screen: Print on the 'Match filament' page also works for a plain .gcode file (no list of used extruders)",
  "files": {

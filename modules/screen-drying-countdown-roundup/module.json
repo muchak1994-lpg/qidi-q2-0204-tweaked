@@ -1,5 +1,7 @@
 {
  "id": "screen-drying-countdown-roundup",
+ "group": "Printer screen",
+ "short": "Drying time left rounded up",
  "order": 129,
  "title": "Screen: drying time left is rounded up (05min, 04min ... 01min instead of 04 ... 00)",
  "files": {

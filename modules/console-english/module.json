@@ -1,5 +1,7 @@
 {
  "id": "console-english",
+ "group": "Fluidd",
+ "short": "Console messages in English",
  "order": 23,
  "title": "English console messages (light sync, AI switches, PEI check, power-loss resume)",
  "files": {

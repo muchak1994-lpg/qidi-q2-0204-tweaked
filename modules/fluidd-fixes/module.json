@@ -1,5 +1,7 @@
 {
  "id": "fluidd-fixes",
+ "group": "Fluidd",
+ "short": "Files, uploads, ETA and other page fixes",
  "order": 19,
  "title": "Fluidd: file names and folders with special characters, upload/download tracking, controls while paused, SoC temperature, disk usage, print ETA, no \"502 Bad Gateway\" window while Moonraker restarts",
  "files": {

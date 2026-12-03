@@ -1,5 +1,7 @@
 {
  "id": "mcu-restart-shutdown",
+ "group": "Klipper stability",
+ "short": "Clean stop when a board restarts by itself",
  "order": 131,
  "title": "MCU spontaneous restart: clean shutdown instead of an error in the shutdown code (Klipper 9ce631e8)",
  "files": {

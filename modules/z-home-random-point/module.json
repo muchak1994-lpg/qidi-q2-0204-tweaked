@@ -1,5 +1,7 @@
 {
  "id": "z-home-random-point",
+ "group": "Printing and movement",
+ "short": "Z homed at a slightly random point",
  "order": 120,
  "title": "Home All: Z homed at a random point within 10 mm of the plate centre (spreads nozzle-probe wear on the PEI)",
  "files": {

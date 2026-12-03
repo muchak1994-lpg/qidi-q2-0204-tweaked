@@ -1,5 +1,7 @@
 {
  "id": "algo-app-oom-priority",
+ "group": "Camera AI",
+ "short": "Out of memory: AI service stops first",
  "order": 121,
  "title": "Out of memory: the AI service is stopped first, Klipper and Moonraker are protected",
  "files": {

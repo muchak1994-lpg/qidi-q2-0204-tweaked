@@ -1,5 +1,7 @@
 {
  "id": "serialqueue-fixes",
+ "group": "Klipper stability",
+ "short": "Clean up after start-up errors",
  "order": 4,
  "title": "Serial queue: close pipes and clean up on start-up errors",
  "files": {

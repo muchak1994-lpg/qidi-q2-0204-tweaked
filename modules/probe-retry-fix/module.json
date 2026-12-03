@@ -1,5 +1,7 @@
 {
  "id": "probe-retry-fix",
+ "group": "Printing and movement",
+ "short": "Probe retries limited, load cell re-zeroed",
  "order": 135,
  "title": "Probe retries: limited as configured, load cell re-zeroed after the nozzle lifts (bed mesh, Z tilt)",
  "files": {

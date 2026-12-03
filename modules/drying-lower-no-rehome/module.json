@@ -1,5 +1,7 @@
 {
  "id": "drying-lower-no-rehome",
+ "group": "QIDI Box and drying",
+ "short": "'Lower the bed' without homing again",
  "order": 137,
  "title": "Filament drying: 'Lower the bed' no longer homes again when all axes are already homed",
  "files": {

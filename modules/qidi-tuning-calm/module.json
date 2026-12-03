@@ -1,5 +1,7 @@
 {
  "id": "qidi-tuning-calm",
+ "group": "System and network",
+ "short": "QIDI's CPU tuning script runs less often",
  "order": 21,
  "title": "QIDI's CPU tuning script runs about every 1.5 min instead of every ~35 s",
  "files": {

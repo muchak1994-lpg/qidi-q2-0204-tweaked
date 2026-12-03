@@ -1,5 +1,7 @@
 {
  "id": "fluidd-full-display",
+ "group": "Fluidd",
+ "short": "'Enable Full Display' on",
  "order": 118,
  "title": "Fluidd: 'Enable Full Display' switched on",
  "files": {},

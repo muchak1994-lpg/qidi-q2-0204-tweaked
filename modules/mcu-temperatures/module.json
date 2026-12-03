@@ -1,5 +1,7 @@
 {
  "id": "mcu-temperatures",
+ "group": "Fluidd",
+ "short": "Board temperatures",
  "order": 36,
  "title": "Approximate MCU / electronics temperatures in Fluidd",
  "files": {

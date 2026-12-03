@@ -1,5 +1,7 @@
 {
  "id": "external-slot16-literal",
+ "group": "QIDI Box and drying",
+ "short": "External spool slot value accepted",
  "order": 34,
  "title": "External slot: accept the \"slot16\" value QIDI writes",
  "files": {

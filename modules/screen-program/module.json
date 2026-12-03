@@ -1,5 +1,7 @@
 {
  "id": "screen-program",
+ "group": "Printer screen",
+ "short": "Screen program: history, version, print queue",
  "order": 28,
  "title": "Screen program rebuilt from QIDI 02.04 + 03.02: print history sync, version entry, print queue from 03.02",
  "files": {

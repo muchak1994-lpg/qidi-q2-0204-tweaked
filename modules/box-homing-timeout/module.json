@@ -1,5 +1,7 @@
 {
  "id": "box-homing-timeout",
+ "group": "QIDI Box and drying",
+ "short": "3+ Boxes: no timeout on tool change",
  "order": 133,
  "title": "QIDI Box with 3+ Boxes: 'Communication timeout during homing' on tool changes (QIDI_Q2 #33)",
  "files": {

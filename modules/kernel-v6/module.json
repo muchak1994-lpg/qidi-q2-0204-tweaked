@@ -1,5 +1,7 @@
 {
  "id": "kernel-v6",
+ "group": "System and network",
+ "short": "Tweaked kernel v6",
  "order": 125,
  "default": false,
  "title": "Tweaked kernel v6: swap in compressed RAM and memory limits (optional, advanced, you supply the image)",

@@ -1,5 +1,7 @@
 {
  "id": "z-offset-persistence",
+ "group": "Printing and movement",
+ "short": "Temporary Z offsets are not saved",
  "order": 41,
  "title": "Z offset: mark temporary offsets so they are not saved",
  "files": {

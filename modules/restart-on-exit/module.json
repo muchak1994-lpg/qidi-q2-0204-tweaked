@@ -1,5 +1,7 @@
 {
  "id": "restart-on-exit",
+ "group": "System and network",
+ "short": "Klipper and Moonraker always come back",
  "order": 118,
  "title": "Klipper and Moonraker restart also after a clean exit",
  "files": {

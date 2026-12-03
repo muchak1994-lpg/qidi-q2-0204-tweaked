@@ -1,5 +1,7 @@
 {
  "id": "legacy-qidilink-cleanup",
+ "group": "System and network",
+ "short": "Old remote access services off",
  "order": 16,
  "title": "Old QIDILink / FRP remote services turned off",
  "files": {},

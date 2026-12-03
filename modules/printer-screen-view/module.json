@@ -1,5 +1,7 @@
 {
  "id": "printer-screen-view",
+ "group": "Fluidd",
+ "short": "'Printer screen' window",
  "order": 150,
  "title": "Fluidd: a 'Printer screen' entry in the left navigation panel that opens a window showing the printer's touch screen (look only)",
  "files": {

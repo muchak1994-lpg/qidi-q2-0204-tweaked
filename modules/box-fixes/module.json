@@ -1,5 +1,7 @@
 {
  "id": "box-fixes",
+ "group": "QIDI Box and drying",
+ "short": "Box heater settings seen by Klipper",
  "order": 11,
  "title": "QIDI Box: heater settings visible to the config checker (QIDI #23)",
  "files": {

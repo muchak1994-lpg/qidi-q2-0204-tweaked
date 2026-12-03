@@ -650,6 +650,8 @@ class ConsoleFilterTest(unittest.TestCase):
             "tweaked-smart-status-echo": (
                 "SMART_STATUS MODE=1 SCREEN=0",
                 "// SMART_STATUS state updated: MODE=1, SCREEN=0, TIMELAPSE=1",
+                "// q2_wake_screen",
+                "RESPOND TYPE=command MSG=q2_wake_screen",
                 "// Light sync: screen OFF, standby, AI=1, timelapse=1 -> LIGHT=OFF"),
             "tweaked-save-settings": (
                 "SAVE_VARIABLE VARIABLE=beep VALUE=1",

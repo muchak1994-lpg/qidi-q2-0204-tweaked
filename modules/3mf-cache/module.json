@@ -1,5 +1,7 @@
 {
  "id": "3mf-cache",
+ "group": "Fluidd",
+ "short": "3MF thumbnails cached once",
  "order": 26,
  "title": "3MF files: thumbnails and metadata cached once per file",
  "files": {

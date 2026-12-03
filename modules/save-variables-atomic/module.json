@@ -1,5 +1,7 @@
 {
  "id": "save-variables-atomic",
+ "group": "Klipper stability",
+ "short": "Saved settings survive a power cut",
  "order": 117,
  "title": "Saved variables: atomic write (no empty file after a power cut)",
  "files": {

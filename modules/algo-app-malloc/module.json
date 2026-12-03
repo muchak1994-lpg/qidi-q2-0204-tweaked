@@ -1,5 +1,7 @@
 {
  "id": "algo-app-malloc",
+ "group": "Camera AI",
+ "short": "AI service uses less memory",
  "order": 122,
  "title": "AI service: fewer glibc memory arenas (MALLOC_ARENA_MAX=2)",
  "files": {

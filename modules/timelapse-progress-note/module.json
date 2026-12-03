@@ -1,5 +1,7 @@
 {
   "id": "timelapse-progress-note",
+  "group": "Fluidd",
+  "short": "Timelapse: one note every 50 layers",
   "order": 117,
   "title": "Timelapse: one short console note every 50 layers (instead of a line for every layer)",
   "files": {

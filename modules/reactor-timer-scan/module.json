@@ -1,5 +1,7 @@
 {
  "id": "reactor-timer-scan",
+ "group": "Klipper stability",
+ "short": "Less timer work inside Klipper",
  "order": 140,
  "title": "Klipper reactor: prevent timer callback re-arming and reduce timer scan overhead",
  "files": {

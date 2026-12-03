@@ -1,5 +1,7 @@
 {
  "id": "tmc-direction-event",
+ "group": "Klipper stability",
+ "short": "Motor direction event typo fixed",
  "order": 40,
  "title": "TMC: fix misspelled stepper direction event",
  "files": {

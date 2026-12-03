@@ -405,7 +405,7 @@ class SettleTests(unittest.TestCase):
             rig.run()
             self.assertTrue(rig.messages)
             self.assertFalse([m for m in rig.messages if "M4050" in m], rig.messages)
-            self.assertTrue(all(m.startswith("PEI foreign object check:") for m in rig.messages), rig.messages)
+            self.assertTrue(all(m.startswith("PEI foreign object check:") for m in rig.messages if m != WAKE), rig.messages)
 
     def test_a_clean_check_says_plainly_that_nothing_was_found(self):
         rig = Rig(positives=[])
@@ -800,7 +800,7 @@ class CameraSettleTests(unittest.TestCase):
         rig = Rig(positives=[], light=1.0)
         rig.run()
         self.assertIn("PEI foreign object check: waiting 5 s for the camera to settle after the light.", rig.messages)
-        self.assertTrue(all(m.startswith("PEI foreign object check:") for m in rig.messages), rig.messages)
+        self.assertTrue(all(m.startswith("PEI foreign object check:") for m in rig.messages if m != WAKE), rig.messages)
 
     def test_a_cancel_during_the_wait_starts_no_ai_and_leaves_nothing_behind(self):
         rig = Rig(positives=[], light=1.0)
@@ -909,7 +909,7 @@ class ParkForTheCameraTests(unittest.TestCase):
         rig = Rig(positives=[], homed="")
         rig.run()
         self.assertEqual(rig.messages.count(MOVING), 1)
-        self.assertTrue(all(m.startswith("PEI foreign object check:") for m in rig.messages), rig.messages)
+        self.assertTrue(all(m.startswith("PEI foreign object check:") for m in rig.messages if m != WAKE), rig.messages)
         self.assertFalse([m for m in rig.messages if "without movement" in m])
 
     def test_a_bed_that_does_not_move_stops_the_print_with_that_error(self):
@@ -983,6 +983,47 @@ class ParkForTheCameraTests(unittest.TestCase):
                 setattr(rig.sd, name, value)
             rig.run()
             self.assertEqual(rig.events, [], change)
+
+WAKE = "q2_wake_screen"   # the console word the module screen-drying-autoshow wakes the printer screen on
+
+
+class WakeScreenTests(unittest.TestCase):
+    """2.12.2026: QIDI's screen program wakes at a touch and at the end of a print, never at its start, so a sleeping screen
+    stayed dark while the printer began to move (36 starts in the logs since 25.11.)."""
+
+    def start(self, enabled=1, **sd):
+        rig = Rig(positives=[], homed="")
+        for name, value in sd.items():
+            setattr(rig.sd, name, value)
+        moved_before = []
+        rig.gcode.respond_info = lambda text: (moved_before.append(len(rig.events)) if text == WAKE else None,
+                                               rig.messages.append(text))
+        m = rig.build()
+        m.ai_configs[AIErrorType.FOREIGN]["enabled"] = enabled
+        m.m4050()
+        return rig, moved_before
+
+    def test_a_new_print_wakes_the_screen_once_before_anything_moves(self):
+        rig, moved_before = self.start()
+        self.assertEqual(rig.messages.count(WAKE), 1)
+        self.assertEqual(rig.messages[0], WAKE)
+        self.assertEqual(moved_before, [0])
+
+    def test_it_wakes_also_with_the_plate_check_switched_off_and_then_does_nothing_else(self):
+        rig, _ = self.start(enabled=0)
+        self.assertEqual(rig.messages, [WAKE])
+        self.assertEqual(rig.events, [])
+
+    def test_a_resumed_print_does_not_wake_it(self):
+        for change in ({"has_run_m4050": True}, {"file_position": 1000}, {"current_file": None}):
+            for enabled in (0, 1):
+                rig, _ = self.start(enabled=enabled, **change)
+                self.assertNotIn(WAKE, rig.messages, change)
+
+    def test_the_word_is_the_one_the_screen_listens_for(self):
+        autoshow = (ROOT / "modules" / "screen-drying-autoshow" / "module.json").read_text(encoding="utf-8")
+        self.assertIn(WAKE.encode("ascii").hex(), autoshow)
+
 
 SKIPPED = ("PEI foreign object check: the head could not be moved to the corner (see the log); the check is skipped "
            "and the print goes on.")

@@ -1,5 +1,7 @@
 {
  "id": "phone-notifications",
+ "group": "Phone, notices and updates",
+ "short": "Phone notifications (ntfy)",
  "order": 144,
  "default": false,
  "title": "Phone notifications (ntfy): start, 25/50/75%, pause with reason, end, errors; Resume/Cancel/timelapse from the phone (optional)",
