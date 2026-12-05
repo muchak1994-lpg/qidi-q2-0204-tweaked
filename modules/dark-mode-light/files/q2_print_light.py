@@ -11,6 +11,7 @@ What is switched during a print (screen, Fluidd, the print file) holds until tha
 - The detection switch (printer.q2_spaghetti, TWEAKED_SPAGHETTI VALUE=0|1) off leaves the light alone; on lights it.
 - A sleeping screen in a print: lit while the detection (as saved) or the timelapse needs it, or the light was switched on.
   The plate check keeps it lit only while it runs.
+- The plate check looks with the chamber lit, also a switched-off one: it borrows the light and gives it back.
 - A touch of the sleeping screen looks into a switched-off chamber until the screen sleeps again.
 - A resume leaves a switched-off light alone. Otherwise it lights, but not for nobody: screen asleep and nothing that
   would keep the light.
@@ -64,6 +65,8 @@ class Q2PrintLight:
         self.q2_lamp_on = False         # switched on during this print
         self.q2_user_ai_off = False     # the detection switched off by itself during this print
         self.q2_said = set()
+        self.q2_borrowed = False        # the plate check looks into a switched-off chamber
+        self.q2_looking = False         # woken by a touch: a look into a switched-off chamber
         self.q2_phone_tap = False       # the next waking of the screen comes from the phone
 
     @property
@@ -88,7 +91,7 @@ class Q2PrintLight:
 
     def _q2_switched(self, on):
         self._q2_drop_timer()
-        self.q2_phone_tap = False
+        self.q2_phone_tap = self.q2_borrowed = False        # the button has the last word, also over the plate check
         if not self._q2_in_print():
             self.q2_lamp_off = False
             return
@@ -156,8 +159,11 @@ class Q2PrintLight:
         if self.q2_lamp_off:
             self.is_active = False
             if not awake:
-                self._q2_lamp(0)
+                self.q2_looking = False
+                if not self.q2_borrowed:
+                    self._q2_lamp(0)
             elif was is False and not by_phone and self._q2_in_print():
+                self.q2_looking = True
                 self._q2_lamp(1)                    # the sleeping screen was touched (or woken): a look inside
             return True
         if awake or not self.is_enabled or self._q2_state() != 'printing':
@@ -191,10 +197,25 @@ class Q2PrintLight:
             return True
         return self.q2_screen is False and not self.q2_manual and not self._q2_stays_lit()
 
-    def q2_auto_light(self):
-        """The printer needs the light by itself (plate check): no switching of the user."""
-        if not self.q2_lamp_off:
+    def q2_auto_light(self, dark=True):
+        """The plate check starts: no switching of the user. True: the chamber was switched off, the light is only borrowed."""
+        self.q2_borrowed = self.q2_lamp_off
+        if dark:
             self._q2_lamp(1)
+        return self.q2_borrowed
+
+    def q2_after_check(self, held=False):
+        """The plate check is over. held: the print waits for the user - the plate stays lit. Otherwise a borrowed light
+        goes back, and with a sleeping screen the usual rule decides again."""
+        borrowed, self.q2_borrowed = self.q2_borrowed, False
+        if held or self._q2_state() != 'printing':
+            return
+        if self.q2_lamp_off:
+            if borrowed and not self.q2_looking:
+                self._q2_lamp(0)
+        elif self.q2_screen is False and not self.q2_manual and self.is_enabled:
+            self.is_active = self._q2_stays_lit()
+            self._q2_lamp(1 if self.is_active else 0)
 
     # -- helpers --------------------------------------------------------------
     def _q2_end(self, new_status):

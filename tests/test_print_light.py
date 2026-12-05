@@ -447,10 +447,91 @@ class AutomationTest(unittest.TestCase):
         rig.screen(0)
         self.assertFalse(rig.lit)
 
-    def test_it_does_not_light_what_the_user_switched_off(self):
-        rig = dark()
-        rig.smart.q2_auto_light()
+
+class PlateCheckTest(unittest.TestCase):
+    """The plate check looks with the chamber lit - also a switched-off one, for as long as it runs (the author, 5.12.2026)."""
+
+    def checking(self, rig):
+        rig.ai._foreign_check_sd = object()
+        return rig.smart.q2_auto_light(dark=not rig.lit)
+
+    def over(self, rig, held=False):
+        rig.ai._foreign_check_sd = None
+        rig.smart.q2_after_check(held=held)
+
+    def test_a_switched_off_light_is_borrowed_and_given_back(self):
+        rig = dark(plate=1)
+        self.assertTrue(self.checking(rig))
+        self.assertTrue(rig.lit)
+        rig.screen(0)
+        self.assertTrue(rig.lit)                     # a screen that goes to sleep does not take it from the check
+        self.over(rig)
         self.assertFalse(rig.lit)
+        self.assertTrue(rig.smart.q2_lamp_off)       # nothing was switched
+        self.assertTrue(rig.blind)
+
+    def test_a_look_inside_keeps_what_it_lit(self):
+        rig = dark(plate=1)
+        rig.screen(0)
+        self.checking(rig)
+        rig.screen(1)
+        self.over(rig)
+        self.assertTrue(rig.lit)
+        rig.screen(0)
+        self.assertFalse(rig.lit)
+
+    def test_a_check_that_waits_for_the_user_keeps_the_plate_lit(self):
+        rig = dark(plate=1)
+        self.checking(rig)
+        self.over(rig, held=True)
+        self.assertTrue(rig.lit)
+        rig.screen(0)
+        self.assertFalse(rig.lit)
+
+    def test_a_manual_light_mode_gets_its_darkness_back(self):
+        rig = Rig(plate=1)
+        rig.screen(1, mode=0)
+        rig.button(0)
+        self.checking(rig)
+        self.over(rig)
+        self.assertFalse(rig.lit)
+
+    def test_afterwards_a_sleeping_screen_decides_again(self):
+        for kw, timelapse, lit in (({"noodle": 0}, 0, False), ({"noodle": 1}, 0, True), ({"noodle": 0}, 1, True)):
+            with self.subTest(kw=kw, timelapse=timelapse):
+                rig = Rig(plate=1, lamp=0.0, **kw)
+                self.assertFalse(self.checking(rig))             # nothing borrowed: the user switched nothing
+                rig.screen(0, timelapse=timelapse)
+                self.assertTrue(rig.lit)
+                self.over(rig)
+                self.assertEqual(rig.lit, lit)
+
+    def test_afterwards_an_awake_screen_or_a_light_switched_on_stays_lit(self):
+        rig = Rig(noodle=0, plate=1)
+        rig.screen(1)
+        self.checking(rig)
+        self.over(rig)
+        self.assertTrue(rig.lit)
+        rig = Rig(noodle=0, plate=1)
+        rig.screen(0)
+        self.checking(rig)
+        rig.button(1)
+        self.over(rig)
+        self.assertTrue(rig.lit)
+
+    def test_a_light_off_pressed_during_the_check_stays_off(self):
+        rig = Rig(plate=1)
+        self.checking(rig)
+        rig.button(0)
+        self.over(rig)
+        self.assertFalse(rig.lit)
+
+    def test_a_cancelled_check_leaves_the_light_of_the_end(self):
+        rig = dark(plate=1)
+        self.checking(rig)
+        rig.state("cancelled")
+        self.over(rig, held=False)
+        self.assertTrue(rig.lit)
 
 
 class SafetyTest(unittest.TestCase):

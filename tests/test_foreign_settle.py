@@ -42,6 +42,25 @@ def stats_source():
     return new.replace("\r\n", "\n")
 
 
+def report_source():
+    """The AI's report as built: our guard inside QIDI's method, then QIDI's action (its lines, retyped)."""
+    edits = json.loads(MODULE.read_text(encoding="utf-8"))["files"][TARGET]["edits"]
+    guard = next((n for _old, n in edits if "new_type = AIErrorType[type_input]" in n),
+                 "            new_type = AIErrorType[type_input]\n").replace("\r\n", "\n")
+    return ("\n    def cmd_SET_AI_DETECT_RESULT(self, gcmd):\n"
+            "        state = gcmd.get_int('STATE', 0)\n"
+            "        type_input = gcmd.get('TYPE', '').upper()\n"
+            "        try:\n" + guard +
+            "            if self.ai_configs[new_type]['count'] > 0 or not self.ai_configs[new_type]['enabled']:\n"
+            "                return\n"
+            "            self.ai_error_type = new_type\n"
+            "            self.ai_configs[new_type]['count'] += 1\n"
+            "            if new_type == AIErrorType.NOODLE:\n"
+            "                self.gcode.run_script_from_command('PAUSE')\n"
+            "        except KeyError:\n"
+            "            pass\n")
+
+
 def method_source():
     edits = json.loads(MODULE.read_text(encoding="utf-8"))["files"][TARGET]["edits"]
     new = next(n for _old, n in edits if "def m4050" in n)
@@ -836,6 +855,88 @@ class CameraSettleTests(unittest.TestCase):
         cleared = [e for e in rig.events if e[0] == "notice" and e[1] == "\'\'"]
         self.assertEqual(len(cleared), 1)
         self.assertLess(cleared[0][2], 1.0)                           # at the start, before the wait for the camera
+
+class Lamp:
+    """The caselight object of dark-mode-light, as far as the check talks to it."""
+
+    def __init__(self, rig, switched_off):
+        self.rig, self.switched_off, self.calls = rig, switched_off, []
+        self.q2_ai_off = False
+
+    def q2_auto_light(self, dark=True):
+        self.calls.append(("light", dark, self.rig.t))
+        if dark:
+            self.rig.light = 1.0
+        return self.switched_off
+
+    def q2_after_check(self, held=False):
+        self.calls.append(("over", held, self.rig.t))
+
+
+class PlateCheckLampTests(unittest.TestCase):
+    def rig(self, light=0.0, switched_off=False, **kw):
+        rig = Rig(positives=kw.pop("positives", []), light=light, **kw)
+        rig.objects["smart_output_pin caselight"] = rig.lamp = Lamp(rig, switched_off)
+        return rig
+
+    def test_the_lamp_is_asked_also_when_it_is_already_on_and_told_when_the_check_is_over(self):
+        for light in (0.0, 1.0):
+            rig = self.rig(light=light)
+            m = rig.build()
+            m.m4050()
+            self.assertEqual([c[:2] for c in rig.lamp.calls], [("light", light == 0.0), ("over", False)])
+            self.assertGreaterEqual(rig.lamp.calls[1][2], WAIT + 19.0)
+            self.assertIsNone(m._foreign_check_sd)
+
+    def test_a_borrowed_light_is_said_so(self):
+        for switched_off in (False, True):
+            rig = self.rig(switched_off=switched_off)
+            rig.run()
+            said = [m for m in rig.messages if "the case light was off" in m]
+            self.assertEqual(len(said), 1)
+            self.assertEqual("only for this check" in said[0], switched_off)
+
+    def test_a_check_that_waits_for_the_user_says_so_to_the_lamp(self):
+        rig = self.rig(positives=[9.0])
+        rig.run()
+        self.assertEqual(rig.lamp.calls[-1][:2], ("over", True))
+
+    def test_a_broken_lamp_does_not_stop_the_check(self):
+        rig = self.rig()
+        rig.lamp.q2_after_check = None
+        rig.run()
+        self.assertIn(NOTHING, rig.messages)
+
+
+class DetectionOffForThePrintTests(unittest.TestCase):
+    """Spaghetti switched off for the running print: a report of the AI service pauses nothing (AG2's review, 5.12.2026)."""
+
+    def report(self, off, kind="NOODLE", lamp=True):
+        rig = Rig(positives=[])
+        if lamp:
+            rig.objects["smart_output_pin caselight"] = types.SimpleNamespace(q2_ai_off=off)
+        m = rig.build(report_source())
+        m.ai_configs = {t: {"enabled": 1, "count": 0} for t in (AIErrorType.FOREIGN, AIErrorType.NOODLE)}
+        m.ai_error_type = AIErrorType.NONE
+        m.cmd_SET_AI_DETECT_RESULT(types.SimpleNamespace(get_int=lambda n, d=0: 1, get=lambda n, d="": kind))
+        return rig, m
+
+    def test_switched_off_nothing_is_paused_or_counted(self):
+        rig, m = self.report(off=True)
+        self.assertEqual(rig.scripts, [])
+        self.assertEqual(m.ai_configs[AIErrorType.NOODLE]["count"], 0)
+        self.assertEqual(m.ai_error_type, AIErrorType.NONE)
+
+    def test_switched_on_or_without_the_module_it_pauses_as_before(self):
+        for kw in ({"off": False}, {"off": False, "lamp": False}):
+            rig, m = self.report(**kw)
+            self.assertEqual(rig.scripts, ["PAUSE"])
+            self.assertEqual(m.ai_configs[AIErrorType.NOODLE]["count"], 1)
+
+    def test_the_other_alarms_are_not_touched(self):
+        rig, m = self.report(off=True, kind="FOREIGN")
+        self.assertEqual(m.ai_configs[AIErrorType.FOREIGN]["count"], 1)
+
 
 PARK = "G90\nG1 X260 Y260 F3000\nM400"
 MOVING = "PEI foreign object check: moving the head to the rear right corner, away from the camera's view of the plate."
