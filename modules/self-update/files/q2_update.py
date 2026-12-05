@@ -17,8 +17,9 @@ What an update does, in order (nothing on the printer changes before step 5):
      with the public key installed with this module
   3. the printer must be idle, on the firmware the release is for, with enough free disk space; the zip is downloaded
      to the disk and must have the size and SHA-256 the signed manifest names
-  4. only modules that are already installed here are updated: a module whose files are in a state this update does not
-     know is left alone and named, and so is every module that shares a QIDI code file with it
+  4. all or nothing: when a part of the release cannot be installed here (a module in a state this update does not
+     know, and with it every module that shares a QIDI code file with it; a module new to every install; a release
+     marked for the computer), nothing is changed and the owner is sent to the installer on the PC
   5. the old files are saved and the new ones written with the installer's own code (tools/install.py), module actions
      run and services restart - never while a print runs: then the files stay and the restart waits for the next run
   6. Klipper must be ready again; if not, or if anything fails after step 5 began, the saved files of this run are put
@@ -190,8 +191,10 @@ class Updater:
     def signed(self, version, assets):
         """(manifest, addresses) of a release, believed only after the signature is checked."""
         text = version_text(version)
-        names = {"manifest": "q2-update-%s.manifest.json" % text, "sig": "q2-update-%s.manifest.json.sig" % text,
-                 "zip": "q2-update-%s.zip" % text}
+        # "update2": from 1.5.0 on. The updater up to 1.4.6 would install such a release only in part; under these
+        # names it finds nothing, changes nothing, and its notice asks for the computer.
+        names = {"manifest": "q2-update2-%s.manifest.json" % text, "sig": "q2-update2-%s.manifest.json.sig" % text,
+                 "zip": "q2-update2-%s.zip" % text}
         urls = {}
         for asset in assets:
             for kind, name in names.items():
@@ -254,7 +257,7 @@ class Updater:
     def get_zip(self, manifest, url):
         folder = self.state / "download"
         folder.mkdir(parents=True, exist_ok=True)
-        target = folder / ("q2-update-%s.zip" % manifest["version"])
+        target = folder / ("q2-update2-%s.zip" % manifest["version"])
         wanted = manifest["zip"]
         try:
             digest, size = self._download(url, target, wanted["size"])
@@ -350,6 +353,7 @@ class Updater:
             first = parse_version(since.get(path, {}).get(mid))
             return first is not None and first > have
 
+        own = {}  # {id: states of its files that are ours as a whole}: they show whether the module is here at all
         shipped = sorted(manifest["files"])
         digests = self.p.sha_many(shipped)
         for path in shipped:  # files that are ours as a whole (and library files)
@@ -364,6 +368,7 @@ class Updater:
                 state = ("foreign", "%s is not a file of this project" % path)
             for mid in info["modules"]:
                 note(mid, *state)
+                own.setdefault(mid, set()).add(state[0])
 
         originals = manifest.get("originals", {})
         configs, changers = {}, {}
@@ -424,6 +429,8 @@ class Updater:
         for module in modules:
             mid = module["id"]
             kinds = {s for s, _ in states.get(mid, [])}
+            if "installed" not in kinds and mid in own and own[mid] <= {"new", "needed"}:
+                continue  # none of its own files is here: not installed, whatever became of the lines it would edit
             if "foreign" in kinds:
                 left[mid] = next(why for s, why in states[mid] if s == "foreign")
             elif "installed" not in kinds:
@@ -564,6 +571,7 @@ class Updater:
             return "Already up to date (%s)." % version_text(have)
         manifest, urls = self.signed(*found)
         self.preflight(manifest)
+        self.whole(manifest, have)  # before the download: a release for the computer is not fetched at all
         self.say("Tweaked update %s: downloading..." % manifest["version"])
         zip_path = self.get_zip(manifest, urls["zip"])
         try:
@@ -572,13 +580,35 @@ class Updater:
             self._unlink(zip_path)
             self._rmdir(zip_path.parent)
 
-    def _apply(self, manifest, have, zip_path):
+    def whole(self, manifest, have):
+        """(modules installed here, code files) of a release that can be installed completely; otherwise UpdateError
+        and nothing changes. An update in part left printers with old and new modules side by side (5.12.2026)."""
+        version = manifest["version"]
+        # {release: why} of every release that could only be installed from the PC: one that was skipped counts too.
+        missed = sorted((parse_version(v), why) for v, why in (manifest.get("needs_pc") or {}).items()
+                        if parse_version(v) > have)
+        if missed:
+            raise UpdateError("use the installer on the PC for release %s, nothing was changed: %s"
+                              % (version, missed[-1][1]))
         installed, left, code, _ = self.classify(manifest, have)
         if SELF not in installed:
             raise UpdateError("the update from Fluidd cannot update itself here (%s): use the installer on the PC"
                               % left.get(SELF, "not installed"))
-        for mid in sorted(left):
-            self.say("Tweaked update: %s stays as it is (%s)." % (mid, left[mid]))
+        added = manifest.get("added", {})
+        for module in manifest["modules"]:
+            mid = module["id"]
+            first = parse_version(added.get(mid))
+            if mid not in installed and mid not in left and module.get("default", True) and first and first > have:
+                left[mid] = "new in this release"
+        if left:
+            for mid in sorted(left):
+                self.say("Tweaked update: %s cannot be updated from Fluidd (%s)." % (mid, left[mid]))
+            raise UpdateError("use the installer on the PC for release %s, nothing was changed. In the way: %s"
+                              % (version, ", ".join(sorted(left))))
+        return installed, code
+
+    def _apply(self, manifest, have, zip_path):
+        installed, code = self.whole(manifest, have)  # again: the download took a while
         edited = self.code_changes(installed, code)
         selected, built = self.selection(manifest, installed, edited, zip_path)
         with self._installer_data(manifest.get("history", {}), manifest.get("stock_index", {})):
@@ -595,10 +625,8 @@ class Updater:
             waiting = self._install(manifest, selected, changes)
         if waiting:
             return waiting
-        text = "Tweaked %s installed: %d file(s) changed." % (manifest["version"], len(changes))
-        if left:
-            text += " Left for the PC installer: %s." % ", ".join(sorted(left))
-        return text + " Anything only the PC installer handles is not updated here."
+        return ("Tweaked %s installed: %d file(s) changed. Anything only the PC installer handles is not updated here."
+                % (manifest["version"], len(changes)))
 
     def _install(self, manifest, selected, changes):
         """Write, restart, wait. Returns a text when the restart has to wait, None when everything is done."""

@@ -16,7 +16,11 @@ Drukarka mówi "jest nowa wersja", jeden przycisk we Fluidd i aktualizacja robi 
 3. Gdy trwa druk, pauza albo grzanie: niczego nie zapisuje i niczego nie restartuje. Gdy druk ruszy po zapisaniu
    plików, restart czeka (`TWEAKED_UPDATE CONFIRM=YES` po druku albo wyłączenie i włączenie drukarki). Do czasu
    restartu kopia starych plików zostaje.
-4. Aktualizuje tylko moduły, które już są na drukarce. Moduł z plikiem w nieznanym stanie zostaje bez zmian i jest
+4. (Od 1.5.0 wszystko albo nic: gdy czegoś z wydania nie da się wgrać, nie zmienia niczego; nazwy plików wydania to
+   `q2-update2-*`. Wydanie możliwe tylko z komputera jest wpisane w `modules/NEEDS-PC.json` i każde następne niesie tę
+   listę, więc kto je pominął, też idzie do komputera; `release.py make` sam porównuje moduły z poprzednim wydaniem i
+   bez wpisu nie zbuduje paczki. Moduł, którego na drukarce nie ma (żadnego jego własnego pliku), niczego nie blokuje.
+   Poniżej stan z 28.11.) Aktualizuje tylko moduły, które już są na drukarce. Moduł z plikiem w nieznanym stanie zostaje bez zmian i jest
    nazwany; tak samo każdy moduł, który dzieli z nim plik z kodem QIDI. Zmiany, które przyniosło dopiero nowe wydanie,
    są dokładane (manifest mówi, od której wersji moduł zmienia dany plik). Nowe moduły, pytania opcjonalne,
    Tailscale, powiadomienia, usunięte moduły, program ekranu, strefa czasowa, pliki generowane i odinstalowanie

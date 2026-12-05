@@ -5,6 +5,8 @@
 //
 // Contract with Klipper: object "q2_spaghetti", status {"available": 0|1, "on": 0|1}; command
 // TWEAKED_SPAGHETTI VALUE=0|1. available=0: the switch is off, grey and sends nothing.
+// Second guard (noodle_muted): while the switch is off in a print (available=1, on=0) QIDI's screen neither shows the
+// spaghetti window nor sends "PAUSE W=1", whatever the AI service reports. Unknown state: as QIDI does it.
 typedef unsigned long u64;
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -72,6 +74,9 @@ static const IMG icon_grey = {5 | (ICON_W << 10) | (ICON_H << 21), sizeof icon_g
 static volatile int g_available, g_on;
 static void *g_switch, *g_label, *g_icon, *g_gap, *g_pill;
 static void *g_light, *g_lightsw;          // QIDI's "Lighting" pill and its switch
+#define HELD 96
+static char g_held[HELD];                  // the spaghetti report that came while the switch was off ...
+static volatile u64 g_held_len;            // ... and its length; 0: none held
 
 // the same steps as QIDI's own sender of LED_oFF (0x65cfc0)
 static __attribute__((noinline)) void send(const char *cmd) {
@@ -209,8 +214,47 @@ static void walk(const u8 *node, int depth) {
     walk(*(u8 *const*)(node + 0x10), depth + 1);
     walk(*(u8 *const*)(node + 0x18), depth + 1);
 }
+// -- the second guard: a spaghetti report while the switch is off --------------
+static int held(const char *s, u64 len) {
+    if (!g_held_len || len != g_held_len) return 0;
+    for (u64 i = 0; i < len && i < HELD; i++) if (s[i] != g_held[i]) return 0;
+    return 1;
+}
+// replaces the call "has the user muted spaghetti?" in the condition of QIDI's spaghetti window (0x609e70), which is
+// asked when a report with status=1 arrives; true = no window and no "PAUSE W=1". An ignored report stays ignored when
+// the switch is on again, until Klipper sends another text: the screen may be given the stored one once more.
+int noodle_muted(void *screen_state, u32 bit) {
+    int muted = F(int, 0x68c890, void*, u32)(screen_state, bit) & 0xff;     // the replaced call
+    if (muted) return muted;
+    const char *s = *(char *const*)((char*)screen_state + 1576);            // the stored report
+    u64 len = *(const u64*)((char*)screen_state + 1584);
+    if (!s || len < 6 || !is(s, 6, "noodle")) return 0;
+    if (g_available && !g_on) {
+        g_held_len = 0;
+        for (u64 i = 0; i < len && i < HELD; i++) g_held[i] = s[i];
+        g_held_len = len;
+        return 1;
+    }
+    return held(s, len);
+}
+// another text in the report field: what was held is over, an equal one later is a new report
+static void report(const u8 *node, int depth) {
+    if (!node || depth > 12) return;
+    const u8 *v = node + 0x40;
+    if (is(*(char *const*)(node + 0x20), *(const u64*)(node + 0x28), "qdc_ai_error_code")) {
+        if (v[0] != 3) return;                             // 3: a string, byte 8: std::string*
+        const u64 *text = *(const u64 *const*)(v + 8);
+        if (!held((const char*)text[0], text[1])) g_held_len = 0;
+        return;
+    }
+    report(*(u8 *const*)(node + 0x10), depth + 1);
+    report(*(u8 *const*)(node + 0x18), depth + 1);
+}
+
 // every object of a status report passes here (the network thread). Klipper sends only what changed.
 const u8 *on_object(const u8 *value, const u64 *name) {
+    if (is((const char*)name[0], name[1], "save_variables") && value[0] == 1)
+        report(*(u8 *const*)(*(u8 *const*)(value + 8) + 0x10), 0);
     if (is((const char*)name[0], name[1], "q2_spaghetti") && value[0] == 1) {
         const u8 *map = *(u8 *const*)(value + 8);
         walk(*(u8 *const*)(map + 0x10), 0);

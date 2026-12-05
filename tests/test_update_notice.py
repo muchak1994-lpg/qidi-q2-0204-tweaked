@@ -185,8 +185,8 @@ class AnnounceTest(Case):
 
 
 def bundle(version):
-    names = ["q2-update-%s.manifest.json" % version, "q2-update-%s.manifest.json.sig" % version,
-             "q2-update-%s.zip" % version]
+    names = ["q2-update2-%s.manifest.json" % version, "q2-update2-%s.manifest.json.sig" % version,
+             "q2-update2-%s.zip" % version]
     return {"tag_name": "v" + version, "draft": False, "prerelease": False,
             "assets": [{"name": n} for n in names]}
 
@@ -225,6 +225,13 @@ class FromFluiddTest(Case):
 
     def test_a_release_without_a_bundle_still_asks_for_the_computer(self):
         self.fake.release["assets"] = self.fake.release["assets"][:2]
+        self.assertEqual(self.due(self.notice()), "announced")
+        self.assertIn("with the help of a computer", self.fake.scripts[0])
+        self.assertEqual(self.window(), [])
+
+    def test_files_under_the_names_up_to_1_4_6_ask_for_the_computer_too(self):
+        for asset in self.fake.release["assets"]:
+            asset["name"] = asset["name"].replace("q2-update2-", "q2-update-")
         self.assertEqual(self.due(self.notice()), "announced")
         self.assertIn("with the help of a computer", self.fake.scripts[0])
         self.assertEqual(self.window(), [])

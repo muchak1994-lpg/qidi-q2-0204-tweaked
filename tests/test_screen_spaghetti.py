@@ -22,9 +22,9 @@ def target(offset):
 
 
 class ScreenSpaghetti(unittest.TestCase):
-    def test_two_calls_go_into_our_code(self):
+    def test_three_calls_go_into_our_code(self):
         code = EDITS[CODE_F][1]
-        for offset in (0xf724c, 0x2aeb5c):
+        for offset in (0xf724c, 0x2aeb5c, 0x209ed4):
             self.assertTrue(CODE_V <= target(offset) < CODE_V + len(code), hex(offset))
 
     def test_code_goes_into_free_space_and_the_segments_cover_it(self):
@@ -42,6 +42,19 @@ class ScreenSpaghetti(unittest.TestCase):
 
     def test_does_not_overlap_the_light_patches(self):
         other = json.loads((ROOT / "modules" / "dark-mode-light" / "module.json").read_text(encoding="utf-8"))
+        for offset, old, _ in other["files"]["/home/qidi/QIDI_Client/bin/qidiclient"]["byte_edits"]:
+            for mine, (a, _) in EDITS.items():
+                self.assertTrue(offset + len(old) // 2 <= mine or mine + len(a) <= offset)
+
+    def test_the_third_replaces_the_mute_question_of_the_spaghetti_window_only(self):
+        old = struct.unpack("<I", EDITS[0x209ed4][0])[0]
+        imm = (old & 0x3ffffff) - ((1 << 26) if old & 0x2000000 else 0)
+        self.assertEqual(0x609ed4 + 4 * imm, 0x68c890)                      # QIDI's "did the user mute it?"
+        self.assertNotIn(0x209dd4, EDITS)                                    # the foreign object window asks as before
+        self.assertIn(b"qdc_ai_error_code", EDITS[CODE_F][1])
+
+    def test_does_not_overlap_the_rearm_patch(self):
+        other = json.loads((ROOT / "modules" / "ai-spaghetti-rearm" / "module.json").read_text(encoding="utf-8"))
         for offset, old, _ in other["files"]["/home/qidi/QIDI_Client/bin/qidiclient"]["byte_edits"]:
             for mine, (a, _) in EDITS.items():
                 self.assertTrue(offset + len(old) // 2 <= mine or mine + len(a) <= offset)

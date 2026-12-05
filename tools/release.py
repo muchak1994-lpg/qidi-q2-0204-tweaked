@@ -6,7 +6,7 @@
     python tools/release.py keygen --out DIR        a new key pair (the secret stays with the owner, outside the repo)
     python tools/release.py make --secret FILE --out DIR [--version X.Y.Z]
                                                    build every module, write the three files of a release:
-                                                   q2-update-X.Y.Z.zip, q2-update-X.Y.Z.manifest.json, ....manifest.json.sig
+                                                   q2-update2-X.Y.Z.zip, q2-update2-X.Y.Z.manifest.json, ....manifest.json.sig
     python tools/release.py verify --public FILE MANIFEST SIG
                                                    check a release the way the printer does
 
@@ -16,6 +16,10 @@ module definitions. Text edits are applied on the printer to the printer's own f
 of every earlier release (read from the git tags): the printer first takes the old ones out. For QIDI's code files the
 manifest names the SHA-256 of QIDI's original, which is what must be left after taking them out. It also names the
 release that first changed each file, so the printer can tell a new change from a missing one.
+A release the printers cannot install from Fluidd (a removed module, changed actions, a new base of the screen
+program) is listed with its reason in modules/NEEDS-PC.json, {"X.Y.Z": "why"}, and stays listed: every later manifest
+carries the list, so a printer that skipped that release is still sent to the PC. "make" compares the modules with the
+release before and stops when such a change is not listed.
 Run "make" in a git checkout of the project with its release tags. Nothing here is sent anywhere. Python 3.9+.
 """
 import argparse
@@ -35,6 +39,7 @@ import ed25519  # noqa: E402
 REPO = Path(__file__).resolve().parent.parent
 FORMAT = 1
 _TAG = re.compile(r"^v(\d{1,4})\.(\d{1,4})\.(\d{1,4})$")
+FIRST_FOR_PRINTERS = (1, 5, 0)  # the first release the printers' updater can read (asset_names): nothing older is compared
 
 
 class ReleaseError(Exception):
@@ -192,11 +197,80 @@ def dropped_edits(modules, found, code_files):
     return out
 
 
+def standard_since(modules, version, repo=REPO):
+    """{module id: the first release that had it as part of every install} (`version` when no release had it so). The
+    printer cannot add a module: a release newer than the installed one that brings such a module installs nothing."""
+    found, releases = {}, _released_modules(repo)
+    if not releases:
+        raise ReleaseError("no release tag vX.Y.Z is here (a shallow clone?): get the tags first, git fetch --tags")
+    for released, module in releases:  # newest first, so the oldest one wins
+        if module.get("default", True):
+            found[module.get("id")] = released
+    return {m["id"]: found.get(m["id"], version) for m in modules if m.get("default", True)}
+
+
+def _number(text):
+    found = _TAG.match("v%s" % text)
+    return tuple(int(x) for x in found.groups()) if found else None
+
+
+def listed_for_pc(repo):
+    """{release: why} of modules/NEEDS-PC.json."""
+    path = Path(repo) / "modules" / "NEEDS-PC.json"
+    try:
+        listed = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ReleaseError("cannot read modules/NEEDS-PC.json")
+    if not isinstance(listed, dict) or not all(_number(v) and isinstance(why, str) and why.strip()
+                                               for v, why in listed.items()):
+        raise ReleaseError('modules/NEEDS-PC.json must look like {"1.5.1": "why"}')
+    return listed
+
+
+def computer_changes(modules, previous):
+    """What differs from the modules of the release before and no printer can do, or even notice, by itself."""
+    now, found = {m["id"]: m for m in modules}, []
+    for mid, old in sorted(previous.items()):
+        new = now.get(mid)
+        if new is None:
+            found.append("%s: the module was removed" % mid)
+            continue
+        for key in ("actions", "generate"):
+            if old.get(key) != new.get(key):
+                found.append('%s: "%s" changed' % (mid, key))
+        for path, spec in sorted(old.get("files", {}).items()):
+            kept = new.get("files", {}).get(path)
+            if "generator" in spec:
+                if kept != spec:
+                    found.append("%s: the generated file %s changed" % (mid, path))
+            elif kept is None and (not spec.get("edits") or spec.get("base") == "printer"):
+                found.append("%s: %s is no longer its file" % (mid, path))  # QIDI's code files go back: "dropped"
+    return found
+
+
+def needs_pc(modules, version, repo=REPO):
+    """{release: why} up to `version`, for the manifest. ReleaseError when this release has changes only the PC
+    installer can make and is not listed."""
+    wanted = _number(version)
+    listed = {v: why for v, why in listed_for_pc(repo).items() if _number(v) <= wanted}
+    releases = _released_modules(repo)  # newest first
+    before = next((v for v, _ in releases if _number(v) < wanted), None)
+    if before and _number(before) >= FIRST_FOR_PRINTERS and version not in listed:
+        found = computer_changes(modules, {m["id"]: m for v, m in releases if v == before})
+        if found:
+            raise ReleaseError("release %s needs the computer, compared with %s:\n  %s\nWrite \"%s\": \"why\" into "
+                               "modules/NEEDS-PC.json, commit it and make the release again."
+                               % (version, before, "\n  ".join(found), version))
+    return listed
+
+
 def make_manifest(version, firmware_version, files, owners, modules, history, stock_index, zip_name, zip_data,
-                  originals=None, dropped=None, since=None):
+                  originals=None, dropped=None, since=None, added=None, needs_pc=None):
     return {
         "format": FORMAT,
         "version": version,
+        "added": added or {},
+        "needs_pc": dict(needs_pc or {}),
         "firmware": firmware_version,
         "zip": {"name": zip_name, "sha256": sha256(zip_data), "size": len(zip_data)},
         "files": {p: {"sha256": sha256(d), "size": len(d), "modules": sorted(owners[p])}
@@ -263,6 +337,7 @@ def make(secret, out_dir, version=None):
     version = version or (REPO / "VERSION").read_text(encoding="utf-8").strip()
     check_version_files(mods, version)
     check_release_key(mods, secret)
+    for_pc = needs_pc(mods, version)
     files, owners = build.build(mods)
     check_lock(files, build.LOCK)
     stock = firmware.load_index()["files"]
@@ -273,21 +348,29 @@ def make(secret, out_dir, version=None):
     shipped = {p: d for p, d in files.items() if p not in edited}
     history_path = build.MODULES / "LOCK-history.json"
     history = json.loads(history_path.read_text(encoding="utf-8")) if history_path.is_file() else {}
-    zip_name = "q2-update-%s.zip" % version
+    names = asset_names(version)
+    zip_name = names["zip"]
     zip_data = make_zip(shipped)
     earlier = released_edits(REPO)
     code = originals(mods, stock)
     manifest = make_manifest(version, firmware.VERSION, shipped, owners, with_released_edits(mods, found=earlier),
                              {p: h for p, h in history.items() if p in shipped}, stock, zip_name, zip_data,
                              originals=code, dropped=dropped_edits(mods, earlier, code),
-                             since=since(mods, first_releases(REPO), version))
+                             since=since(mods, first_releases(REPO), version),
+                             added=standard_since(mods, version), needs_pc=for_pc)
     body = manifest_bytes(manifest)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / zip_name).write_bytes(zip_data)
-    (out / ("q2-update-%s.manifest.json" % version)).write_bytes(body)
-    (out / ("q2-update-%s.manifest.json.sig" % version)).write_bytes(ed25519.sign(secret, body))
+    (out / names["manifest"]).write_bytes(body)
+    (out / names["sig"]).write_bytes(ed25519.sign(secret, body))
     return manifest
+
+
+def asset_names(version):
+    """The three files of a release, as the printers from 1.5.0 on look for them (q2_update.py says why "update2")."""
+    return {"zip": "q2-update2-%s.zip" % version, "manifest": "q2-update2-%s.manifest.json" % version,
+            "sig": "q2-update2-%s.manifest.json.sig" % version}
 
 
 def verify_manifest(body, signature, public):

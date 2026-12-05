@@ -158,18 +158,18 @@ class World:
         return [c.split()[-1].replace(".service", "") for c in self.commands if "systemctl restart" in c]
 
     def publish(self, version="1.0.1", mods=None, files=None, firmware_version=None, secret=SECRET, tamper_zip=False,
-                bad_url=False, dropped=None, since=None, originals=None, stock=None):
+                bad_url=False, dropped=None, since=None, originals=None, stock=None, added=None, needs_pc=None):
         files = files if files is not None else shipped(version)
         zipped = release.make_zip(files)
         code = dict({CODE: sha(CODE_ORIGINAL.encode())}, **(originals or {}))
         manifest = release.make_manifest(
             version, firmware_version or firmware.VERSION, files, OWNERS, mods or modules(), self.history,
             {p: {"sha256": s} for p, s in (stock or {}).items()},
-            "q2-update-%s.zip" % version, zipped, originals=code, dropped=dropped, since=since)
+            "q2-update2-%s.zip" % version, zipped, originals=code, dropped=dropped, since=since, added=added, needs_pc=needs_pc)
         body = release.manifest_bytes(manifest)
         base = (PREFIX if not bad_url else "https://evil.example/") + "v%s/" % version
-        names = {"manifest": "q2-update-%s.manifest.json" % version, "sig": "q2-update-%s.manifest.json.sig" % version,
-                 "zip": "q2-update-%s.zip" % version}
+        names = {"manifest": "q2-update2-%s.manifest.json" % version, "sig": "q2-update2-%s.manifest.json.sig" % version,
+                 "zip": "q2-update2-%s.zip" % version}
         self.net = {API: json.dumps({"tag_name": "v" + version, "draft": False, "prerelease": False, "assets": [
             {"name": n, "browser_download_url": base + n} for n in names.values()]}).encode(),
             PREFIX + "v%s/" % version + names["manifest"]: body,
@@ -203,11 +203,6 @@ class World:
     def leftovers(self):
         """Everything under the state folder: a successful or undone update leaves nothing behind."""
         return sorted(str(p.relative_to(self.state_dir)) for p in self.state_dir.rglob("*") if p.is_file())
-
-
-def left_part(text):
-    """The modules the result names as left for the PC installer."""
-    return text.split("Left for the PC installer:")[1].split(".")[0] if "Left for the PC installer:" in text else ""
 
 
 class Case(unittest.TestCase):
@@ -290,34 +285,121 @@ class HappyPath(Case):
         self.assertFalse((self.w.root / LIBFILE.lstrip("/")).exists())
         self.assertEqual(self.w.get(THING), b"print('thing 2')\n")
 
-    def left_alone(self, path, data, module):
-        self.w.put(path, data)
-        text = self.run_update()
-        self.assertEqual(self.w.get(path), data)
-        self.assertIn(module, left_part(text))
-        self.assertEqual(self.w.get(THING), b"print('thing 2')\n")
+    def whole_refused(self, *modules):
+        """The release cannot be installed completely: nothing changes, the zip is not even fetched, and the modules
+        that stand in the way are named (the author, 5.12.2026: all or nothing)."""
+        before = {path: self.w.get(path) for path in self.w.old}
+        with self.assertRaises(q2u.UpdateError) as ctx:
+            self.run_update()
+        text = str(ctx.exception)
+        self.assertIn("nothing was changed", text)
+        self.assertIn("installer on the PC", text)
+        for module in modules:
+            self.assertIn(module, text)
+        self.assertEqual({path: self.w.get(path) for path in self.w.old}, before)
+        self.assertEqual((self.w.written, self.w.restarts(), self.w.downloads, self.w.leftovers()), ([], [], [], []))
         return text
 
-    def test_a_file_that_is_not_ours_leaves_only_its_module_alone(self):
-        self.left_alone(OTHER, b"somebody else's\n", "other")
+    def in_the_way(self, path, data, *modules):
+        self.w.put(path, data)
+        return self.whole_refused(*modules)
 
-    def test_a_changed_library_file_leaves_the_library_module_alone(self):
-        self.left_alone(LIBFILE, b"somebody else's", "libs")
+    def test_a_file_that_is_not_ours_stops_the_whole_update(self):
+        self.in_the_way(OTHER, b"somebody else's\n", "other")
 
-    def test_a_screen_program_in_an_unknown_state_is_left_for_the_pc(self):
-        self.left_alone(SCREEN, bytes.fromhex("0000000000cc0000"), "screen")
+    def test_a_changed_library_file_stops_the_whole_update(self):
+        self.in_the_way(LIBFILE, b"somebody else's", "libs")
 
-    def test_a_config_edit_that_was_changed_by_hand_is_left_for_the_pc(self):
-        self.left_alone(CFG, CFG_ORIGINAL.replace("G1 X1", "G1 X2").encode(), "macro")
+    def test_a_screen_program_in_an_unknown_state_stops_the_whole_update(self):
+        self.in_the_way(SCREEN, bytes.fromhex("0000000000cc0000"), "screen")
 
-    def test_a_code_file_changed_by_hand_leaves_every_module_that_edits_it(self):
-        text = self.left_alone(CODE, self.w.old[CODE] + b"# by hand\n", "codea")
-        self.assertIn("codeb", left_part(text))
+    def test_a_config_edit_that_was_changed_by_hand_stops_the_whole_update(self):
+        self.in_the_way(CFG, CFG_ORIGINAL.replace("G1 X1", "G1 X2").encode(), "macro")
 
-    def test_a_module_sharing_a_code_file_with_a_left_module_is_left_too(self):
-        text = self.left_alone(EXTRA, b"somebody else's\n", "codeb")
-        self.assertIn("codea", left_part(text))
-        self.assertEqual(self.w.get(CODE), self.w.old[CODE])  # never one old and one new edit in a code file
+    def test_a_code_file_changed_by_hand_names_every_module_that_edits_it(self):
+        self.in_the_way(CODE, self.w.old[CODE] + b"# by hand\n", "codea", "codeb")
+
+    def test_a_module_sharing_a_code_file_with_a_blocked_module_is_named_too(self):
+        self.in_the_way(EXTRA, b"somebody else's\n", "codea", "codeb")
+
+    def fresh(self, first, **extra):
+        """A module the printer does not have; `first` is the release from which it is part of every install."""
+        path = "/usr/local/lib/q2-fresh/fresh.py"
+        OWNERS[path] = ["fresh"]
+        self.addCleanup(OWNERS.pop, path, None)
+        mods = modules() + [dict({"id": "fresh", "files": {path: {"source": "x"}}}, **extra)]
+        self.w.publish(mods=mods, files=dict(shipped("1.0.1"), **{path: b"print('new')\n"}), added={"fresh": first})
+        return path
+
+    def test_a_module_that_is_new_in_this_release_stops_the_whole_update(self):
+        path = self.fresh("1.0.1")
+        self.whole_refused("fresh")
+        self.assertFalse((self.w.root / path.lstrip("/")).exists())
+
+    def test_a_new_module_without_files_stops_it_too(self):
+        self.w.publish(mods=modules() + [{"id": "switch-off", "actions": [["systemctl", "disable", "x"]]}],
+                       added={"switch-off": "1.0.1"})
+        self.whole_refused("switch-off")
+
+    def test_a_new_optional_module_or_one_left_out_before_stops_nothing(self):
+        for first, extra in (("1.0.1", {"default": False}), ("1.0.0", {})):
+            path = self.fresh(first, **extra)
+            self.assertIn("installed", self.run_update())
+            self.assertFalse((self.w.root / path.lstrip("/")).exists())
+            self.setUp()
+
+    def test_a_release_marked_for_the_computer_changes_nothing(self):
+        self.w.publish(needs_pc={"1.0.1": "the screen program base changes"})
+        self.assertIn("the screen program base changes", self.whole_refused())
+
+    def test_a_computer_release_that_was_skipped_still_asks_for_the_computer(self):
+        """1.0.1 needed the computer and was never installed: 1.0.2 must not slip past it (review, 5.12.2026)."""
+        self.w.publish(version="1.0.2", needs_pc={"1.0.1": "a module was removed"})
+        text = self.whole_refused()
+        self.assertIn("1.0.2", text)
+        self.assertIn("a module was removed", text)
+
+    def test_a_computer_release_the_printer_already_has_stops_nothing(self):
+        self.w.publish(version="1.0.2", needs_pc={"1.0.0": "installed from the PC long ago"})
+        self.assertIn("1.0.2 installed", self.run_update())
+
+    def absent(self, own=True, there=None, default=False):
+        """A module whose configuration lines do not fit this printer; with `own` it also has a file of its own,
+        which the printer has only when `there` is given."""
+        path = "/usr/local/lib/q2-extra/extra.py"
+        OWNERS[path] = ["extra"]
+        self.addCleanup(OWNERS.pop, path, None)
+        files = {CFG: {"base": "printer", "edits": [["[gcode_macro Z]\n", "[gcode_macro Z]\n# extra\n"]]}}
+        shipped_files = shipped("1.0.1")
+        if own:
+            files[path] = {"source": "x"}
+            shipped_files[path] = b"print('extra 2')\n"
+        if there is not None:
+            self.w.put(path, there)
+            self.w.history[path] = [sha(b"print('extra 1')\n")]
+        self.w.publish(mods=modules() + [{"id": "extra", "default": default, "files": files}], files=shipped_files,
+                       added={"extra": "1.0.0"} if default else None)
+        return path
+
+    def test_a_module_that_is_not_there_stops_nothing_though_its_lines_do_not_fit(self):
+        for default in (False, True):
+            path = self.absent(default=default)
+            self.assertIn("1.0.1 installed", self.run_update())
+            self.assertFalse((self.w.root / path.lstrip("/")).exists())
+            self.assertNotIn(b"# extra", self.w.get(CFG))
+            self.setUp()
+
+    def test_a_module_that_is_there_and_whose_lines_do_not_fit_stops_the_update(self):
+        self.absent(there=b"print('extra 1')\n")
+        self.whole_refused("extra")
+
+    def test_a_module_with_somebody_elses_file_in_its_place_stops_the_update(self):
+        self.absent(there=b"somebody else's\n")
+        self.whole_refused("extra")
+
+    def test_without_a_file_of_its_own_nothing_shows_a_module_is_absent_and_the_update_stops(self):
+        self.absent(own=False)
+        self.whole_refused("extra")
 
     def test_an_edit_a_module_no_longer_makes_is_taken_out_of_the_code_file(self):
         mods = modules()
@@ -331,10 +413,8 @@ class HappyPath(Case):
         current = edited(CODE_ORIGINAL, A_OLD, B, gone)
         self.w.put(CODE, current)
         self.w.publish(dropped=[{"id": "gone", "path": CODE, "versions": [gone]}])
-        text = self.run_update()
+        self.whole_refused("codea")
         self.assertEqual(self.w.get(CODE), current)
-        self.assertIn("codea", left_part(text))
-        self.assertEqual(self.w.get(THING), b"print('thing 2')\n")
 
     def new_change(self, first):
         """codea starts to change a second code file in this release; `first` is the release that file first came in."""
@@ -344,42 +424,39 @@ class HappyPath(Case):
         mods = modules()
         mods[4]["files"][second] = {"edits": [["x = 1\n", "x = 2\n"]]}
         self.w.publish(mods=mods, originals={second: sha(original.encode())}, since={second: {"codea": first}})
-        return second, original, self.run_update()
+        return second, original
 
     def test_a_change_that_is_new_in_this_release_is_applied_to_an_installed_module(self):
-        second, _, text = self.new_change("1.0.1")
+        second, _ = self.new_change("1.0.1")
+        self.run_update()
         self.assertEqual(self.w.get(second), b"x = 2\n")
         self.assertEqual(self.w.get(CODE), edited(CODE_ORIGINAL, A_NEW, B))
-        self.assertEqual(left_part(text), "")
 
-    def test_a_change_an_installed_release_already_had_but_is_missing_leaves_the_module(self):
-        second, original, text = self.new_change("1.0.0")
+    def test_a_change_an_installed_release_already_had_but_is_missing_stops_the_update(self):
+        second, original = self.new_change("1.0.0")
+        self.whole_refused("codea")
         self.assertEqual(self.w.get(second), original.encode())
-        self.assertIn("codea", left_part(text))
-        self.assertEqual(self.w.get(CODE), self.w.old[CODE])
 
     def test_a_change_that_moved_between_modules_counts_for_the_module_that_has_it_now(self):
         self.w.publish(dropped=[{"id": "gone", "path": CODE, "versions": [A_OLD]}])
-        text = self.run_update()
+        self.run_update()
         self.assertEqual(self.w.get(CODE), edited(CODE_ORIGINAL, A_NEW, B))
-        self.assertEqual(left_part(text), "")
 
-    def test_a_code_change_without_a_named_original_leaves_the_module(self):
+    def test_a_code_change_without_a_named_original_stops_the_update(self):
         second = "/home/qidi/klipper/klippy/extras/second.py"
         self.w.put(second, b"x = 1\n")
         mods = modules()
         mods[4]["files"][second] = {"edits": [["x = 1\n", "x = 2\n"]]}
         self.w.publish(mods=mods, since={second: {"codea": "1.0.1"}})
-        text = self.run_update()
+        self.whole_refused("codea")
         self.assertEqual(self.w.get(second), b"x = 1\n")
-        self.assertIn("codea", left_part(text))
 
     def test_a_module_whose_files_are_qidis_originals_is_not_installed(self):
         self.w.put(LIBFILE, b"qidi's library")
         self.w.publish(stock={LIBFILE: sha(b"qidi's library")})
         text = self.run_update()
         self.assertEqual(self.w.get(LIBFILE), b"qidi's library")
-        self.assertEqual(left_part(text), "")
+        self.assertIn("installed", text)
 
 
 class Refusals(Case):
@@ -404,6 +481,13 @@ class Refusals(Case):
     def test_incomplete_release(self):
         net = json.loads(self.w.net[API])
         net["assets"] = net["assets"][:2]
+        self.w.net[API] = json.dumps(net).encode()
+        self.refuses("no complete update bundle")
+
+    def test_a_release_under_the_names_of_the_releases_up_to_1_4_6_is_not_taken(self):
+        net = json.loads(self.w.net[API])
+        for asset in net["assets"]:
+            asset["name"] = asset["name"].replace("q2-update2-", "q2-update-")
         self.w.net[API] = json.dumps(net).encode()
         self.refuses("no complete update bundle")
 
@@ -736,7 +820,7 @@ class AfterAStart(Case):
             up.run_update()
         self.assertTrue(self.w.broken)
         self.assertIn("pending.json", self.w.leftovers())
-        zip_left = self.w.state_dir / "download" / "q2-update-1.0.1.zip"  # nothing runs after the power is gone
+        zip_left = self.w.state_dir / "download" / "q2-update2-1.0.1.zip"  # nothing runs after the power is gone
         zip_left.parent.mkdir(exist_ok=True)
         zip_left.write_bytes(b"the downloaded zip")
         del self.w.commands[:], self.w.said[:]

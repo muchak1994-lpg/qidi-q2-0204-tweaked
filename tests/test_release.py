@@ -44,6 +44,139 @@ class Keys(unittest.TestCase):
                 release.read_key(Path(d) / "k")
 
 
+class Names(unittest.TestCase):
+    def test_a_release_is_made_under_the_names_the_printers_from_1_5_0_on_look_for(self):
+        """Not the names up to 1.4.6: that updater would install only a part of 1.5.0 (68 of 73 modules, tried on a PC
+        5.12.2026). Under other names it finds nothing, changes nothing and its notice asks for the computer. The same
+        names are published by the pretend releases of test_self_update.py and test_update_notice.py."""
+        self.assertEqual(release.asset_names("1.5.0"), {"zip": "q2-update2-1.5.0.zip",
+                                                        "manifest": "q2-update2-1.5.0.manifest.json",
+                                                        "sig": "q2-update2-1.5.0.manifest.json.sig"})
+
+
+class StandardSince(unittest.TestCase):
+    """A printer must see which modules a release adds to every install: it cannot add them and installs nothing then."""
+
+    def test_the_first_release_that_had_a_module_in_every_install(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            git(repo, "init", "-q")
+            for tag, mods in (("v1.0.0", {"a": {}, "b": {"default": False}}), ("v1.1.0", {"a": {}, "b": {}, "c": {}})):
+                for mid, extra in mods.items():
+                    folder = repo / "modules" / mid
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / "module.json").write_text(json.dumps(dict({"id": mid}, **extra)), encoding="utf-8")
+                git(repo, "add", "-A")
+                git(repo, "commit", "-qm", tag)
+                git(repo, "tag", tag)
+            now = [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}, {"id": "choice", "default": False}]
+            self.assertEqual(release.standard_since(now, "1.2.0", repo),
+                             {"a": "1.0.0", "b": "1.1.0", "c": "1.1.0", "d": "1.2.0"})
+
+    def test_the_manifest_carries_it_and_the_releases_for_the_computer(self):
+        plain = release.make_manifest("1.2.3", "f", {}, {}, [], {}, {}, "z", b"")
+        self.assertEqual((plain["added"], plain["needs_pc"]), ({}, {}))
+        marked = release.make_manifest("1.2.3", "f", {}, {}, [], {}, {}, "z", b"", added={"a": "1.2.3"},
+                                       needs_pc={"1.2.0": "why"})
+        self.assertEqual((marked["added"], marked["needs_pc"]), ({"a": "1.2.3"}, {"1.2.0": "why"}))
+
+    def test_a_repository_without_release_tags_is_refused(self):
+        """A shallow clone: every module would look new, and printers that left one out would be turned away."""
+        with tempfile.TemporaryDirectory() as d:
+            git(Path(d), "init", "-q")
+            with self.assertRaisesRegex(release.ReleaseError, "tag"):
+                release.standard_since([{"id": "a"}], "1.2.0", Path(d))
+
+
+SCREEN = {"/home/qidi/bin": {"generator": "screen", "result_sha256": "aa"}}
+BEFORE = {
+    "base": {"files": SCREEN},
+    "act": {"actions": [["systemctl", "enable", "x"]]},
+    "gen": {"generate": "mac"},
+    "own": {"files": {"/usr/local/lib/a.py": {"source": "a.py"}, "/usr/local/lib/b.py": {"source": "b.py"}}},
+    "code": {"files": {"/home/qidi/a.py": {"edits": edits("x")}}},
+    "conf": {"files": {"/home/qidi/a.cfg": {"base": "printer", "edits": edits("x")}}},
+}
+
+
+class ForTheComputer(unittest.TestCase):
+    """What the printer cannot see for itself must be written down in modules/NEEDS-PC.json, for good."""
+
+    def repo(self, d, tag="v1.5.0", listed=None):
+        repo = Path(d)
+        git(repo, "init", "-q")
+        for mid, spec in BEFORE.items():
+            folder = repo / "modules" / mid
+            folder.mkdir(parents=True)
+            (folder / "module.json").write_text(json.dumps(dict(spec, id=mid)), encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", tag)
+        git(repo, "tag", tag)
+        self.listing(repo, listed or {})
+        return repo
+
+    def listing(self, repo, content):
+        (repo / "modules" / "NEEDS-PC.json").write_text(json.dumps(content), encoding="utf-8")
+
+    def now(self, **changed):
+        mods = {mid: dict(json.loads(json.dumps(spec)), id=mid) for mid, spec in BEFORE.items()}
+        for mid, spec in changed.items():
+            if spec is None:
+                del mods[mid]
+            else:
+                mods[mid].update(spec)
+        return list(mods.values())
+
+    def test_changes_the_printer_cannot_make_stop_the_release_until_they_are_listed(self):
+        cases = {"base": {"files": {"/home/qidi/bin": {"generator": "screen", "result_sha256": "bb"}}},
+                 "act": {"actions": [["systemctl", "disable", "x"]]},
+                 "gen": {"generate": "dns"},
+                 "own": {"files": {"/usr/local/lib/a.py": {"source": "a.py"}}},
+                 "conf": {"files": {}}}
+        with tempfile.TemporaryDirectory() as d:
+            repo = self.repo(d)
+            for mid, spec in list(cases.items()) + [("act", None)]:
+                with self.subTest(mid, removed=spec is None):
+                    with self.assertRaisesRegex(release.ReleaseError, "(?s)%s.*NEEDS-PC.json" % mid):
+                        release.needs_pc(self.now(**{mid: spec}), "1.5.1", repo)
+                    self.listing(repo, {"1.5.1": "why"})
+                    self.assertEqual(release.needs_pc(self.now(**{mid: spec}), "1.5.1", repo), {"1.5.1": "why"})
+                    self.listing(repo, {})
+
+    def test_changes_the_printer_makes_or_sees_itself_need_no_entry(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = self.repo(d)
+            same = self.now(code={"files": {}},  # taken out of QIDI's file by the printer ("dropped")
+                            act={"short": "other words"},
+                            own={"files": dict(BEFORE["own"]["files"], **{"/usr/local/lib/c.py": {"source": "c.py"}})})
+            self.assertEqual(release.needs_pc(same + [{"id": "new", "actions": [["x"]]}], "1.5.1", repo), {})
+
+    def test_every_listed_release_up_to_this_one_travels_with_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = self.repo(d, listed={"1.5.1": "one", "1.5.3": "three", "1.6.0": "later"})
+            self.assertEqual(release.needs_pc(self.now(), "1.5.4", repo), {"1.5.1": "one", "1.5.3": "three"})
+
+    def test_there_is_nothing_to_compare_with_before_1_5_0(self):
+        """Printers older than 1.5.0 do not read these releases at all: they come to 1.5.0 or later from the PC."""
+        with tempfile.TemporaryDirectory() as d:
+            repo = self.repo(d, tag="v1.4.6")
+            self.assertEqual(release.needs_pc(self.now(act=None), "1.5.0", repo), {})
+
+    def test_a_missing_or_odd_list_stops_the_release(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = self.repo(d)
+            for content in ({"1.5": "why"}, {"1.5.1": ""}, ["1.5.1"]):
+                self.listing(repo, content)
+                with self.assertRaisesRegex(release.ReleaseError, "NEEDS-PC.json"):
+                    release.needs_pc(self.now(), "1.5.1", repo)
+            (repo / "modules" / "NEEDS-PC.json").unlink()
+            with self.assertRaisesRegex(release.ReleaseError, "NEEDS-PC.json"):
+                release.needs_pc(self.now(), "1.5.1", repo)
+
+    def test_the_projects_own_list_is_there_and_readable(self):
+        self.assertIsInstance(release.listed_for_pc(release.REPO), dict)
+
+
 class Manifest(unittest.TestCase):
     def setUp(self):
         self.secret = bytes(range(32))

@@ -163,7 +163,7 @@ class Notice:
             return None
         found = parse_version(data.get("tag_name"))
         if found is not None:
-            names = {"q2-update-%s.%s" % (text_of(found), end) for end in ("manifest.json", "manifest.json.sig", "zip")}
+            names = {"q2-update2-%s.%s" % (text_of(found), end) for end in ("manifest.json", "manifest.json.sig", "zip")}
             assets = data.get("assets") if isinstance(data.get("assets"), list) else []
             self.bundle = names <= {a.get("name") for a in assets if isinstance(a, dict)}
         return found

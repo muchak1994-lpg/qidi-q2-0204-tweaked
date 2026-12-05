@@ -27,6 +27,7 @@ BSS_V = 0x8111000                              # behind its 4 KiB of zero memory
 PHDR_CODE, PHDR_BSS = 0x567c738, 0x567c770     # their program headers (file offsets)
 HOOK_PAGE = (0x4f724c, 0x7011e0, "hook_page")      # Control page: after the "Lighting" switch is made
 HOOK_VALUE = (0x6aeb5c, 0x619420, "value_stub")    # status router: every object of a report
+HOOK_MUTE = (0x609ed4, 0x68c890, "noodle_muted")   # spaghetti window: "has the user muted it?"
 NAME_V, NAME_OLD, NAME_NEW = 0x5862178, b"neopixel RGB", b"q2_spaghetti"   # one name of the subscription list
 
 
@@ -138,7 +139,7 @@ def main():
             assert cur == old, (hex(offset), cur.hex(), old.hex())
         edits.append([offset, cur.hex(), new.hex()])
 
-    for src, callee, target in (HOOK_PAGE, HOOK_VALUE):
+    for src, callee, target in (HOOK_PAGE, HOOK_VALUE, HOOK_MUTE):
         edit(src - 0x400000, branch(src, syms[target]), branch(src, callee))
     assert base.count(NAME_OLD + b"\0") == 1
     edit(NAME_V - 0x400000, NAME_NEW, NAME_OLD)
@@ -154,11 +155,11 @@ def main():
     mod = {
         "id": ID, "group": "Printer screen", "short": "Spaghetti switch above Lighting", "order": ORDER,
         "title": "Printer screen, Control page: a second switch \"Spaghetti\" with its own icon above \"Lighting\", both pills the same width (shows Klipper's "
-                 "q2_spaghetti, sends TWEAKED_SPAGHETTI)",
+                 "q2_spaghetti, sends TWEAKED_SPAGHETTI); while it is off in a print, no spaghetti window and no pause",
         "files": {CLIENT: {"byte_edits": edits}},
         "restart": ["qidi-client"],
-        "note": "Our code (%d bytes) in the segment of screen-program, source and builder in devtools/%s/. Two calls "
-                "are redirected, one unused name of the screen's subscription list (neopixel RGB) becomes q2_spaghetti, "
+        "note": "Our code (%d bytes) in the segment of screen-program, source and builder in devtools/%s/. Three calls "
+                "are redirected (the third: while q2_spaghetti is available and off, a spaghetti report is ignored), one unused name of the screen's subscription list (neopixel RGB) becomes q2_spaghetti, "
                 "two program headers grow. Needs screen-program and the Klipper object q2_spaghetti." % (len(code), ID),
     }
     target = ROOT / "modules" / ID / "module.json"
