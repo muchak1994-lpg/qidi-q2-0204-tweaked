@@ -112,23 +112,21 @@ class NotifySetupTest(unittest.TestCase):
             self.assertNotIn(secret, win.log.getvalue())
         self.assertNotIn(lines["CMD_TOPIC"], win.stream.getvalue())      # the command channel is never shown
 
-    def test_notifier_file_has_the_apprise_address_not_the_placeholder(self):
+    def test_moonraker_sends_no_message_of_its_own_any_more(self):
+        # The print error comes from Klipper now, with the file's name and a picture (q2_error_notify.py). The included
+        # file stays, without a section, so an old notifier is replaced and the include line keeps its file.
         self.configure("")
-        lines = dict(l.split("=", 1) for l in self.p.files[ns.CONF].decode().splitlines())
         conf = self.p.files[ns.MOONRAKER_NOTIFIER].decode()
-        self.assertIn("url: ntfys://ntfy.sh/%s?priority=high" % lines["EVENTS_TOPIC"], conf)
+        self.assertNotRegex(conf, r"(?m)^\s*\[")
         self.assertNotIn("__NTFY_URL__", conf)
-        self.assertIn("[notifier q2_ntfy]", conf)
         self.assertEqual(self.p.modes[ns.MOONRAKER_NOTIFIER], ("qidi", "qidi", "600"))
 
     def test_custom_server_is_used(self):
         self.configure("http://ntfy.lan:8080")
         self.assertIn("NTFY_SERVER=http://ntfy.lan:8080\n", self.p.files[ns.CONF].decode())
-        self.assertIn("url: ntfy://ntfy.lan:8080/", self.p.files[ns.MOONRAKER_NOTIFIER].decode())
         p2 = Printer()
         self.configure("https://ntfy.example.org/", p=p2)
         self.assertIn("NTFY_SERVER=https://ntfy.example.org\n", p2.files[ns.CONF].decode())
-        self.assertIn("url: ntfys://ntfy.example.org/", p2.files[ns.MOONRAKER_NOTIFIER].decode())
 
     def test_include_line_added_once_and_topics_kept_on_a_second_run(self):
         self.configure("")

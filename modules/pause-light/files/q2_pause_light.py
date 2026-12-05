@@ -1,15 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 muchak1994-lpg (QIDI Q2 02.04 Tweaked) - with Claude (Anthropic)
-# Q2 tweaked - the light of a pause: every pause of a print wakes the printer screen and lights the chamber, also in dark
-# mode; both go dark again when the screen goes to sleep. A resume lights the chamber before its preparation, except in
-# dark mode.
+# Q2 tweaked - the light of a pause: every pause of a print wakes the printer screen and lights the chamber, also with the
+# light switched off during this print; both go dark again when the screen goes to sleep. A resume lights the chamber
+# before its preparation, except with the light switched off, or with the screen asleep and nothing that would keep it.
 #
 # Why: QIDI changes the lamp only when the screen wakes or sleeps and when a print starts or goes on. A pause did nothing:
 # with the screen already asleep the lamp stayed as it was, lit all night during a print with the AI on, or dark until
 # somebody touched the screen.
 #
-# The lamp is driven directly, never with SET_PIN: that is the user's own switch, and in a print it starts or ends the
-# dark mode. With the light switched off for good (ENABLE_SMART_PIN) the chamber stays dark.
+# The lamp is driven directly, never with SET_PIN: that is the user's own switch. With the light switched off for good (ENABLE_SMART_PIN) the chamber stays dark.
 # Normally the screen answers the wake-up and QIDI's own logic puts the lamp out when the screen sleeps. If no report
 # comes, the lamp goes out after HOLD seconds once the screen is asleep. No failure here reaches a print.
 
@@ -84,7 +83,9 @@ class Q2PauseLight:
                 return
             if self._status('print_stats', 'state', '') != 'paused':
                 return
-            if getattr(self.printer.lookup_object(SMART, None), 'q2_night', False):
+            smart = self.printer.lookup_object(SMART, None)
+            dark = getattr(smart, 'q2_resume_dark', None)
+            if dark is not None and dark():       # switched off in this print, or nobody there who would need it
                 return
             self._light()
         except Exception:

@@ -179,9 +179,10 @@ expand_end() {  # title @@END@@: the end of a print. On the QIDI printer print_s
             elif [ -n "$mm" ]; then fil="$((mm / 1000)).$(((mm % 1000) / 100)) m"
             else fil=""; fi
             if [ -n "$fil" ]; then MESSAGE=$(printf '%s' "$done_text" | sed "s/@@FIL:[0-9]*@@/$fil/"); else MESSAGE=$done_text; fi ;;
-        cancelled) TITLE="Print cancelled"; MESSAGE=$stop_text; ACTIONS="" ;;
-        '') TITLE="Print ended"; MESSAGE=$stop_text; ACTIONS="" ;;     # Moonraker did not answer: do not claim more than we know
-        *) TITLE="Print stopped"; MESSAGE=$stop_text; ACTIONS="" ;;    # error, klippy_shutdown, interrupted ...
+        cancelled) TITLE="Print cancelled"; MESSAGE=$stop_text; ACTIONS=""; ATTACH="" ;;     # no picture: the user did it
+        '') TITLE="Print ended"; MESSAGE=$stop_text; ACTIONS=""; ATTACH="" ;;     # Moonraker did not answer: do not claim more than we know
+        error) exit 0 ;;                                     # q2_error_notify.py sends it, with the reason and a picture
+        *) TITLE="Print stopped"; MESSAGE=$stop_text; ACTIONS="" ;;    # klippy_shutdown, interrupted ...
     esac
 }
 expand_end

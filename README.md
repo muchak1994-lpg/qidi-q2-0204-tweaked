@@ -10,7 +10,7 @@ Community fixes and small improvements for the **QIDI Q2** 3D printer running fi
 
 ## What it fixes
 
-85 modules (83 installed by default; `phone-notifications` is optional, with `--with`; `kernel-v6` is only a card for the separate kernel step, `--kernel`): screen program (print queue from 03.02, update popup off, dark mode for the light,
+85 modules (83 installed by default; `phone-notifications` is optional, with `--with`; `kernel-v6` is only a card for the separate kernel step, `--kernel`): screen program (print queue from 03.02, update popup off, a light switched off in a print stays off,
 filament drying fixes), Klipper fixes (bed mesh probe retries, homing, fuzzy skin, hotend fan, QIDI Box heaters
 and fan threshold, MCU errors, safe settings saving and more, several from upstream Klipper), macros (Z homing
 guard, load temperature after a hotter filament, drying from Fluidd), Moonraker/Fluidd fixes, stable Ethernet MAC,

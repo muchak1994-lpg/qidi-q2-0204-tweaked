@@ -48,6 +48,8 @@ elif ":8082/" in url:
         elif mode != "ignores":
             stop = json.loads(body)["x"] < 0.5
             open(os.environ["FAKE_STATE"], "w").write("cancelled" if stop else "printing")
+elif "gcode/script" in url:
+    note(script=url.split("script=", 1)[1].replace("%20", " ").replace("%3D", "="))
 elif "TWEAKED_NOTIFY" in url:
     print(json.dumps({"result": {"status": {"gcode_macro _TWEAKED_NOTIFY": {"ai_pause": int(os.environ.get("FAKE_AI_PAUSE", "0"))}}}}))
 elif "save_variables" in url:
@@ -255,6 +257,33 @@ class AlarmWindowTests(ListenTests):
         calls = self.listen(["cancel"], state="paused")
         self.assertEqual(self.posts(calls), ["cancel"])
         self.assertEqual(self.touches(calls)[-1][0], "disarm")
+
+    @staticmethod
+    def order(calls):
+        return [c.get("script") or c.get("touch") for c in calls if "script" in c or "touch" in c]
+
+    def test_before_waking_a_dark_screen_the_printer_is_told_it_is_the_phone(self):
+        self.alarm(FAKE_TOUCH="dark_first")
+        self.screen = "0"
+        calls = self.listen(["resume"], state="paused")
+        self.assertEqual(self.order(calls)[:2], ["TWEAKED_PHONE_TAP ON=1", "arm"])
+        self.assertNotIn("TWEAKED_PHONE_TAP ON=0", self.order(calls))
+
+    def test_an_awake_screen_needs_no_such_word(self):
+        self.alarm()
+        calls = self.listen(["resume"], state="paused")
+        self.assertEqual([x for x in self.order(calls) if x.startswith("TWEAKED")], [])
+
+    def test_a_touch_that_fails_takes_the_word_back(self):
+        for mode in ("ignores", "missing"):
+            with self.subTest(mode):
+                self.alarm(FAKE_TOUCH=mode)
+                self.screen = "0"
+                calls = self.listen(["resume"], state="paused")
+                self.assertEqual([x for x in self.order(calls) if x.startswith("TWEAKED")],
+                                 ["TWEAKED_PHONE_TAP ON=1", "TWEAKED_PHONE_TAP ON=0"])
+                self.log.unlink()
+                (self.dir / "log.jsonl.conn").unlink()
 
     def test_a_screen_that_never_wakes_falls_back_to_the_plain_call(self):
         self.alarm(FAKE_TOUCH="ignores")

@@ -3,7 +3,7 @@
 # Copyright (C) 2026 muchak1994-lpg (QIDI Q2 02.04 Tweaked) - with Claude (Anthropic)
 """The picture asked for from the phone, whenever it is asked for: a dark chamber is lit, the camera gets its time, the
 picture is taken, the light goes out again. And the lamp is switched by TWEAKED_PHOTO_LIGHT (q2_photo_light.py), not by
-SET_PIN: SET_PIN counts as the user's own switch and, during a print, "off" turns the dark mode on (spaghetti detection
+SET_PIN: SET_PIN counts as the user's own switch and, during a print, "off" keeps the light off for the whole print (spaghetti detection
 off until the print ends). The extra runs against a pretend Klipper; the listener script against a pretend curl (sh:
 skipped on Windows).
 """
@@ -80,7 +80,7 @@ class Printer:
     def __init__(self):
         self.reactor, self.gcode, self.pin = Reactor(), GCode(), Pin()
         self.print_state, self.screen = "standby", 0
-        self.smart = Obj(is_enabled=1, q2_night=False)
+        self.smart = Obj(is_enabled=1, q2_lamp_off=False)
         self.objects = {
             "gcode": self.gcode, "output_pin caselight": self.pin, "smart_output_pin caselight": self.smart,
             "toolhead": Obj(register_lookahead_callback=lambda f: f(1.0)),
@@ -124,16 +124,16 @@ class Lamp:
 class PhotoLightTest(unittest.TestCase):
     def test_a_dark_chamber_is_lit_and_put_out_again_whatever_the_printer_does(self):
         for state in ("standby", "printing", "paused", "complete"):
-            for night, switch in ((False, 1), (True, 1), (False, 0)):
-                with self.subTest(state=state, night=night, switch=switch):
+            for off, switch in ((False, 1), (True, 1), (False, 0)):
+                with self.subTest(state=state, off=off, switch=switch):
                     lamp = Lamp()
-                    lamp.p.print_state, lamp.p.smart.q2_night, lamp.p.smart.is_enabled = state, night, switch
+                    lamp.p.print_state, lamp.p.smart.q2_lamp_off, lamp.p.smart.is_enabled = state, off, switch
                     lamp.on()
                     self.assertTrue(lamp.lit)
                     lamp.off()
                     self.assertFalse(lamp.lit)
                     self.assertEqual(lamp.p.gcode.scripts, [])            # never through SET_PIN
-                    self.assertEqual((lamp.p.smart.q2_night, lamp.p.smart.is_enabled), (night, switch))
+                    self.assertEqual((lamp.p.smart.q2_lamp_off, lamp.p.smart.is_enabled), (off, switch))
 
     def test_a_lamp_that_is_already_on_is_never_put_out(self):
         lamp = Lamp()
@@ -188,15 +188,23 @@ class PhotoLightTest(unittest.TestCase):
                 lamp.off()
                 self.assertTrue(lamp.lit)
 
-    def test_resumed_meanwhile_in_dark_mode_or_with_the_switch_off_goes_dark(self):
-        for night, switch in ((True, 1), (False, 0)):
-            with self.subTest(night=night, switch=switch):
+    def test_resumed_meanwhile_with_the_light_or_the_light_logic_switched_off_goes_dark(self):
+        for off, switch in ((True, 1), (False, 0)):
+            with self.subTest(off=off, switch=switch):
                 lamp = Lamp()
-                lamp.p.print_state, lamp.p.smart.q2_night, lamp.p.smart.is_enabled = "paused", night, switch
+                lamp.p.print_state, lamp.p.smart.q2_lamp_off, lamp.p.smart.is_enabled = "paused", off, switch
                 lamp.on()
                 lamp.p.print_state = "printing"
                 lamp.off()
                 self.assertFalse(lamp.lit)
+
+    def test_a_screen_that_woke_meanwhile_does_not_keep_a_switched_off_light_on(self):
+        lamp = Lamp()
+        lamp.p.print_state, lamp.p.smart.q2_lamp_off = "complete", True
+        lamp.on()
+        lamp.p.screen = 1                       # the end of the print wakes the screen
+        lamp.off()
+        self.assertFalse(lamp.lit)
 
     def test_a_switch_off_that_never_comes_is_done_after_a_minute(self):
         lamp = Lamp()
@@ -235,7 +243,7 @@ class PhotoLightTest(unittest.TestCase):
         seconds = int(re.search(r"waiting (\d+) s for the camera to settle", ai).group(1))
         self.assertIn('LIGHT_WAIT="${Q2_NOTIFY_LIGHT_WAIT:-%d}"' % seconds, LISTEN.read_text(encoding="utf-8"))
         cfg = (MODULE / "files" / "q2_notify.cfg").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r"(?m)^ +G4 P(\d+)$", cfg), [str(seconds * 1000)])       # the pause picture
+        self.assertEqual(re.findall(r"(?m)^ +G4 P(\d+)$", cfg), [str(seconds * 1000)] * 2)       # the pause and the end picture
 
 
 FAKE_CURL = r"""#!/usr/bin/env python3

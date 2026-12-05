@@ -2,12 +2,15 @@
 # Copyright (C) 2026 muchak1994-lpg (QIDI Q2 02.04 Tweaked) - with Claude (Anthropic)
 # Q2 tweaked - dark mode: tell the AI camera service that it must not look.
 #
-# Why: the dark mode's own switch (smart_output_pin) reaches only Klipper's record of the AI settings. The AI service
+# Asked for by the caselight object (q2_ai_off, q2_print_light.py): light switched off during a print, or the
+# spaghetti detection switched off for this print.
+#
+# Why: such a switch reaches only Klipper's record of the AI settings. The AI service
 # and the screen program never ask it: with the chamber lit (a tap on the screen, a phone picture, a bright room) a
 # spaghetti report still paused the print. The brightness gate inside the AI service (algo-app-gate) shows its models a
 # grey picture as long as the file PATH is fresh.
 #
-# While the detection is to be off (the dark mode, and the 60 s after the light is switched on again) the file is
+# While the detection is to be off (q2_ai_off) the file is
 # touched every BEAT seconds; otherwise it is removed. If Klipper dies, the file grows old and the gate ignores it, so
 # the service never stays blind. Not while the plate check before a print runs: a grey picture would always pass it.
 # No saved setting is changed. Nothing here may raise: an exception in a timer would shut Klipper down.

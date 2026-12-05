@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 muchak1994-lpg (QIDI Q2 02.04 Tweaked) - with Claude (Anthropic)
 """A pause wakes the printer screen and lights the chamber; the light goes dark with the screen. A resume lights the
-chamber at once, except in dark mode. Never through SET_PIN (the user's own switch). The extra runs against a pretend
+chamber at once, except with the light switched off during this print. Never through SET_PIN (the user's own switch). The extra runs against a pretend
 Klipper.
 """
 import importlib.util
@@ -29,10 +29,12 @@ def load(path, name):
 
 
 class Rig:
-    def __init__(self, screen=0, night=False, switch=1, lamp=0.0):
+    def __init__(self, screen=0, off=False, switch=1, lamp=0.0):
         self.p = Printer()
         self.p.screen, self.p.pin.value = screen, lamp
-        self.p.smart.q2_night, self.p.smart.is_enabled = night, switch
+        self.p.smart.q2_lamp_off, self.p.smart.is_enabled = off, switch
+        self.nobody = False                      # asleep screen and nothing that would keep the light
+        self.p.smart.q2_resume_dark = lambda: self.p.smart.q2_lamp_off or self.nobody
         self.said = []
         self.p.gcode.respond_info = self.said.append
         config = Obj(get_printer=lambda: self.p)
@@ -68,16 +70,23 @@ class Rig:
 
 
 class PauseTest(unittest.TestCase):
-    def test_every_pause_wakes_the_screen_and_lights_a_dark_chamber_also_in_dark_mode(self):
+    def test_every_pause_wakes_the_screen_and_lights_a_dark_chamber_also_with_the_light_switched_off(self):
         for screen in (0, 1):
-            for night in (False, True):
-                with self.subTest(screen=screen, night=night):
-                    rig = Rig(screen=screen, night=night)
+            for off in (False, True):
+                with self.subTest(screen=screen, off=off):
+                    rig = Rig(screen=screen, off=off)
                     rig.paused()
                     self.assertEqual(rig.said, ["q2_wake_screen"])
                     self.assertTrue(rig.lit)
                     self.assertEqual(rig.p.gcode.scripts, [])                    # never through SET_PIN
-                    self.assertEqual((rig.p.smart.q2_night, rig.p.smart.is_enabled), (night, 1))
+                    self.assertEqual((rig.p.smart.q2_lamp_off, rig.p.smart.is_enabled), (off, 1))
+
+    def test_a_resume_for_nobody_stays_dark(self):
+        rig = Rig(screen=0)
+        rig.p.print_state = "paused"
+        rig.nobody = True
+        rig.p.gcode.commands["TWEAKED_PAUSE_LIGHT"](Obj(get_int=lambda name, *a, **kw: 1))
+        self.assertFalse(rig.lit)
 
     def test_with_the_light_switched_off_for_good_the_screen_wakes_and_the_chamber_stays_dark(self):
         rig = Rig(switch=0)
@@ -178,8 +187,8 @@ class ResumeTest(unittest.TestCase):
         self.assertEqual(rig.said, [])                                            # no screen wake of its own
         self.assertEqual(rig.p.gcode.scripts, [])
 
-    def test_not_in_dark_mode_not_with_the_switch_off_and_not_outside_a_pause(self):
-        for kw, state in (({"night": True}, "paused"), ({"switch": 0}, "paused"), ({}, "printing"), ({}, "standby")):
+    def test_not_with_the_light_switched_off_and_not_outside_a_pause(self):
+        for kw, state in (({"off": True}, "paused"), ({"switch": 0}, "paused"), ({}, "printing"), ({}, "standby")):
             with self.subTest(kw=kw, state=state):
                 rig = Rig(**kw)
                 rig.p.print_state = state

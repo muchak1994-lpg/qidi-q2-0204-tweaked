@@ -3,10 +3,11 @@
 # Q2 tweaked - phone notifications: the chamber light of a picture. TWEAKED_PHOTO_LIGHT ON=1 lights a dark chamber,
 # ON=0 puts it out again.
 #
-# Why not SET_PIN: that is the user's own light switch. During a print or a pause "off" turns the dark mode on (spaghetti
-# detection off until the print ends) and "on" ends it. This drives the lamp itself and changes no setting.
+# Why not SET_PIN: that is the user's own light switch. During a print or a pause "off" counts as the user's wish for the
+# rest of the print. This drives the lamp itself and changes no setting.
 # A lamp that was already on is left alone. It also stays on if, meanwhile, the printer's own light logic wants it: the
-# screen woke, or a print started or went on (not in dark mode, and only with the light switch on).
+# screen woke, or a print started or went on (not with the light switched off by
+# hand during a print, and only with the light switch on).
 # If ON=0 never comes, the lamp goes out after HOLD seconds. No failure here reaches a print.
 
 import logging
@@ -61,6 +62,11 @@ class Q2PhotoLight:
         if held is not None and not self._wanted(*held):
             self._set(0)
 
+    def light(self):
+        """The same as TWEAKED_PHOTO_LIGHT ON=1, for a caller outside the G-code queue (q2_error_notify). The lamp goes out
+        after HOLD seconds unless the printer wants it lit by then."""
+        self._on()
+
     def keep(self):
         """Somebody else now wants the lamp lit (a pause or a resume, q2_pause_light): it is no longer ours to put out."""
         self.held = None
@@ -69,12 +75,12 @@ class Q2PhotoLight:
     def _wanted(self, screen_was, printing_was):
         """Whether the printer's own light logic wants the lamp on now, because of something that happened meanwhile."""
         smart = self.printer.lookup_object('smart_output_pin caselight', None)
-        if smart is None or not getattr(smart, 'is_enabled', 0):
+        if smart is None or not getattr(smart, 'is_enabled', 0) or getattr(smart, 'q2_lamp_off', False):
             return False
         screen, printing = self._now()
         if screen and not screen_was:
             return True
-        return printing and not printing_was and not getattr(smart, 'q2_night', False)
+        return printing and not printing_was
 
     def _expired(self, eventtime):
         # An exception in a timer would shut Klipper down: nothing may leave this function.

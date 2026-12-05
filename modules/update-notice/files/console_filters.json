@@ -35,8 +35,12 @@
  },
  {
   "id": "tweaked-ai-code",
-  "name": "Hide AI status codes",
-  "value": "VARIABLE=qdc_ai_error_code"
+  "name": "Hide AI codes with nothing found",
+  "type": "expression",
+  "value": "VARIABLE=qdc_ai_error_code .*=0 status=0\\b",
+  "was": [
+   "VARIABLE=qdc_ai_error_code"
+  ]
  },
  {
   "id": "tweaked-notify-echo",

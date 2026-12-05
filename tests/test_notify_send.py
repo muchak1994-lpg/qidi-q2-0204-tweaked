@@ -203,12 +203,26 @@ class SendTests(unittest.TestCase):
         self.assertNotIn("actions", b)
 
     def test_end_with_another_status_is_a_stopped_message(self):
-        for status in ("error", "klippy_shutdown", "interrupted"):
+        for status in ("klippy_shutdown", "interrupted"):
             with self.subTest(status):
                 b = self.send_end(status + "\t\t")
                 self.assertEqual(b["title"], "Print stopped")
                 self.assertEqual(b["message"], "hdd500.gcode\nstopped at layer 98/120 after 5h 07m")
                 self.assertNotIn("actions", b)
+
+    def test_an_end_by_error_is_left_to_its_own_message(self):
+        self.assertEqual(self.run_send("--tsv", "\t".join(["@@END@@", self.END_MESSAGE, "3"]),
+                                       Q2_NOTIFY_ETA="sh %s" % self.end_script("error\t\t")), [])
+
+    def test_a_cancelled_print_gets_no_picture(self):
+        for line, attached in (("cancelled\t\t", False), ("completed\t83\t28597", True), (None, False)):
+            with self.subTest(line):
+                self.out.unlink(missing_ok=True)
+                picture = self.dir / "plate.jpg"
+                picture.write_bytes(b"JPEG")
+                (call,) = self.run_send("--tsv", "\t".join(["@@END@@", self.END_MESSAGE, "3", "", "", str(picture)]),
+                                        Q2_NOTIFY_ETA="sh %s" % self.end_script(line), TZ="UTC")
+                self.assertEqual(str(picture) in " ".join(call), attached)
 
     def test_end_without_an_answer_from_moonraker_says_only_that_it_ended(self):
         b = self.send_end(None)

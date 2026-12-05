@@ -92,6 +92,12 @@ left_pause() {
     gone
 }
 
+# Tells the printer that the next waking of its screen is the phone's tap (1) or that it will not come (0): a chamber light
+# switched off for this print then stays off (q2_print_light.py). Without that module the command is unknown, no harm.
+phone_tap() {
+    $CURL -s --max-time 5 -X POST "$MOONRAKER/printer/gcode/script?script=TWEAKED_PHONE_TAP%20ON%3D$1" >/dev/null 2>&1
+}
+
 # Presses the button of the alarm window: $1 resume|cancel. "Continue Printing" is at 320,200 and "Stop Printing" at 160,200 of
 # the 480x272 screen (the picture of the screen program, 30.11.2026). A dark screen only wakes at the first touch: that touch is
 # made at the button too (an awake screen acts on it), then the screen is waited for and the button is pressed again if needed.
@@ -102,8 +108,9 @@ press_alarm_button() {
     esac
     body="{\"x\": $fx, \"y\": 0.7353}"
     was=$(screen_active)       # asleep or awake BEFORE the first touch
-    touch_post arm '{}' || return 1
-    touch_post tap "$body" || { touch_post disarm '{}'; return 1; }
+    [ "$was" = "0" ] && phone_tap 1
+    touch_post arm '{}' || { [ "$was" = "0" ] && phone_tap 0; return 1; }
+    touch_post tap "$body" || { touch_post disarm '{}'; [ "$was" = "0" ] && phone_tap 0; return 1; }
     ok=1
     if left_pause 3; then
         :
@@ -121,7 +128,9 @@ press_alarm_button() {
         fi
     fi
     touch_post disarm '{}'
-    [ "$ok" = "1" ]
+    [ "$ok" = "1" ] && return 0
+    [ "$was" = "0" ] && phone_tap 0
+    return 1
 }
 
 print_file() {
@@ -137,7 +146,7 @@ lamp_dark() {       # true when the chamber light is known to be off
     return 1
 }
 
-# 0 or 1. Not SET_PIN: that is the user's light switch, and "off" during a print would turn the dark mode on.
+# 0 or 1. Not SET_PIN: that is the user's light switch, and "off" during a print would keep the light off until its end.
 photo_light() {
     $CURL -s --max-time 10 -X POST "$MOONRAKER/printer/gcode/script?script=TWEAKED_PHOTO_LIGHT%20ON%3D$1" >/dev/null 2>&1
 }

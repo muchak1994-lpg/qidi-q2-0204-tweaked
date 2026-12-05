@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 MODULE = Path(__file__).resolve().parent.parent / "modules/print-cache-protection/module.json"
-_source = next(iter(json.loads(MODULE.read_text())["files"].values()))["edits"][0][1]
+_source = next(iter(json.loads(MODULE.read_text(encoding="utf-8"))["files"].values()))["edits"][0][1]
 _tree = ast.parse(_source)
 _func = next(n for n in _tree.body if isinstance(n, ast.FunctionDef) and n.name == "_q2_print_location")
 # The function runs in Moonraker on the printer (Linux): on a Windows PC it gets

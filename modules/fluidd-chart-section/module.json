@@ -10,7 +10,7 @@
    "edits": [
     [
      "<script type=\"module\" crossorigin src=\"./assets/index-DlFvHGAh.js\"></script>",
-     "<script src=\"./assets/q2-chart-section.js?v=1\"></script><script type=\"module\" crossorigin src=\"./assets/index-DlFvHGAh.js\"></script>"
+     "<script src=\"./assets/q2-chart-section.js?v=2\"></script><script type=\"module\" crossorigin src=\"./assets/index-DlFvHGAh.js\"></script>"
     ]
    ]
   }
@@ -18,5 +18,5 @@
  "restart": [],
  "group": "Fluidd",
  "short": "Temperature chart as its own section",
- "note": "Fluidd's temperature chart gets a section of its own, right under Thermals: Fluidd's own card (same heading, arrow and folding as the other sections) with Fluidd's own chart, both taken from the running page by a small script (q2-chart-section.js). Fluidd's chart inside Thermals is kept out of sight meanwhile. The section is closed until its arrow is pressed; the choice is remembered in each browser, and Fluidd's saved dashboard layout is not touched, so the section cannot be moved or switched off there. It stays under Thermals wherever that card is moved. While the layout is being arranged, or with Fluidd's own 'show chart' switch off, the section is not there. With a Fluidd the script does not fit, the chart stays inside Thermals. Reload an open Fluidd page once after installing."
+ "note": "Fluidd's temperature chart gets a section of its own, right under Thermals: Fluidd's own card (same heading, arrow and folding as the other sections) with Fluidd's own chart, both taken from the running page by a small script (q2-chart-section.js). The chart is the one from Thermals, moved over (never a second one); while the section is closed it waits there out of sight. With Thermals folded away Fluidd draws no chart, the section then makes one. The section is closed until its arrow is pressed; the choice is remembered in each browser, and Fluidd's saved dashboard layout is not touched, so the section cannot be moved or switched off there. It stays under Thermals wherever that card is moved. While the layout is being arranged, or with Fluidd's own 'show chart' switch off, the section is not there. With a Fluidd the script does not fit, the chart stays inside Thermals. Reload an open Fluidd page once after installing."
 }

@@ -197,9 +197,9 @@ class NotifyMacroTests(unittest.TestCase):
     def test_light_is_not_touched_by_other_messages(self):
         self.begin(1, 0.0, 60)
         self.run_tick()
-        self.printer["print_stats"].update(state="complete", print_duration=3600)
+        self.printer["print_stats"].update(state="cancelled", print_duration=3600)
         self.run_tick()
-        self.assertEqual([f[0] for f in self.sent], ["Print finished"])
+        self.assertEqual([f[0] for f in self.sent], ["Print cancelled"])
         self.assertNotIn("TWEAKED_PHOTO_LIGHT ON=1", self.all_gcode)
 
     def test_pause_sent_once_and_again_after_resume(self):
@@ -364,7 +364,7 @@ class NotifyMacroTests(unittest.TestCase):
         self.printer["print_stats"].update(**self.END_WIPED)
         self.run_tick()
         self.assertEqual(self.sent, [["@@END@@", "new.gcode||new.gcode\\nstopped before the first layer", "3",
-                                      "", "", "", "", "", ""]])
+                                      "", "", "http://127.0.0.1/webcam/?action=snapshot", "", "", ""]])
         self.assertEqual((self.state["paused_sent"], self.state["ai_pause"]), (0, 0))
 
     def test_a_new_print_paused_at_once_is_announced_although_an_old_pause_was_never_closed(self):
@@ -473,6 +473,20 @@ class NotifyMacroTests(unittest.TestCase):
                 self.assertEqual([f[0] for f in self.sent], [title])
                 self.assertEqual(self.sent[-1][6:9], [""] * 3)       # no buttons (the timelapse button comes in Task 5)
                 self.assertEqual(self.state["started"], 0)
+
+    def test_a_finished_print_comes_with_a_picture_a_cancelled_one_without(self):
+        for end, attached in (("complete", True), ("standby", True), ("cancelled", False)):
+            with self.subTest(end):
+                self.setUp()
+                self.printer["output_pin caselight"] = {"value": 0.0}
+                self.begin(1, 0.0, 60)
+                self.run_tick()
+                del self.all_gcode[:]
+                self.printer["print_stats"].update(state=end, print_duration=3600)
+                self.run_tick()
+                self.assertEqual("snapshot" in self.sent[-1][5], attached)
+                lit = [l for l in self.all_gcode if l.startswith(("TWEAKED_PHOTO_LIGHT ON=1", "G4"))]
+                self.assertEqual(lit, ["TWEAKED_PHOTO_LIGHT ON=1", "G4 P5000"] if attached else [])
 
     def test_nothing_is_sent_for_a_print_that_never_started(self):
         for end in ("complete", "cancelled", "standby", "error"):
@@ -595,7 +609,7 @@ class NotifyMacroTests(unittest.TestCase):
         self.run_tick()
         self.assertEqual(self.sent[-1], ["@@END@@",
                                          "hdd500.gcode\\nprinted in 1h 00m, filament @@FIL:12345@@||hdd500.gcode\\nstopped at layer 98/100 after 1h 00m",
-                                         "3", "", "", "", "", "", ""])
+                                         "3", "", "", "http://127.0.0.1/webcam/?action=snapshot", "", "", ""])
         self.assertEqual((self.state["started"], self.state["next"]), (0, 0))
         self.assertIn("SAVE_VARIABLE VARIABLE=q2_notify_printing VALUE=0", self.all_gcode)
 

@@ -10,8 +10,8 @@ What it does: cv2.VideoCapture is replaced by a wrapper class (never a subclass:
 value is below THRESHOLD (22) is a frame of a dark case (light off): there the noodle model reports false noodle
 (it reads the toolhead LEDs as noodle). Such a frame is replaced by a uniform grey frame of FILL (19), the colour of
 the dark background, which both models treat as "nothing to see". Every other frame is returned untouched (the very
-same object) - except in the dark mode of the printer: while the file DARK_MARK is fresh (Klipper touches it every few
-seconds, module dark-mode-light), EVERY frame is replaced, however bright, so that nothing is judged or counted. A mark
+same object) - except while the file DARK_MARK is fresh (module dark-mode-light can touch it; at the moment nothing asks
+for that), when EVERY frame is replaced, however bright, so that nothing is judged or counted. A mark
 older than DARK_MAX_AGE blinds nothing. The grey value uses OpenCV's BGR2GRAY weights on a sampled grid of about 160 x 120 pixels.
 
 It must never hurt the AI service: any error inside the gate returns the original frame, is logged once, and after

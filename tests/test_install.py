@@ -633,7 +633,7 @@ class ConsoleFilterTest(unittest.TestCase):
             ("tweaked-timelapse-frame", "Hide timelapse info"),
             ("tweaked-smart-status-echo", "Hide screen and light status"),
             ("tweaked-save-settings", "Hide settings saved by the screen"),
-            ("tweaked-ai-code", "Hide AI status codes"),
+            ("tweaked-ai-code", "Hide AI codes with nothing found"),
             ("tweaked-notify-echo", "Hide phone message commands"),
             ("tweaked-update-echo", "Hide update commands and red notices"),
             ("tweaked-prompt-lines", "Hide pop-up window commands")])
@@ -684,6 +684,23 @@ class ConsoleFilterTest(unittest.TestCase):
                          "// PEI foreign object check: nothing found",
                          "echo: Timelapse is on: layer 20/320"):
             self.assertEqual([f["name"] for f in filters if self.hides(f, readable)], [], readable)
+
+    def test_an_ai_code_is_hidden_only_when_it_says_nothing_was_found(self):
+        ai = next(f for f in self.shipped() if f["id"] == "tweaked-ai-code")
+        line = "SAVE_VARIABLE VARIABLE=qdc_ai_error_code VALUE='\"%s\"'"
+        for nothing in ("noodle=0 status=0 time=1796469700", "foreign=0 status=0 time=1796469700", "noodle=0 status=0"):
+            self.assertTrue(self.hides(ai, line % nothing), nothing)
+        for found in ("noodle=1 status=1 time=1790000000", "foreign=1 status=1 time=1796115773",
+                      "noodle=5 status=0 time=1790000000", "noodle=10 status=0 time=1", "noodle=0 status=1 time=1"):
+            self.assertFalse(self.hides(ai, line % found), found)
+
+    def test_the_filter_that_hid_every_ai_code_is_narrowed_and_keeps_its_switch(self):
+        for enabled in (True, False):
+            old = [{"id": "tweaked-ai-code", "enabled": enabled, "name": "Hide AI status codes", "type": "contains",
+                    "value": "VARIABLE=qdc_ai_error_code"}]
+            new = {f["id"]: f for f in self.migrate(old)}["tweaked-ai-code"]
+            wanted = next(f for f in self.shipped() if f["id"] == "tweaked-ai-code")
+            self.assertEqual((new["enabled"], new["type"], new["value"]), (enabled, "expression", wanted["value"]))
 
     def test_the_released_list_becomes_the_plain_one(self):
         out = self.migrate(self.released())

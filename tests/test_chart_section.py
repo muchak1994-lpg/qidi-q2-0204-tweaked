@@ -49,12 +49,14 @@ function page(options) {
   Vue.observable = o => o;
   Vue.prototype.$mount = function () {
     const self = this;
-    this.vnode = this.options.render.call(this, function h(tag, data, children) {
+    this.draw = () => { self.$refs = {}; self.vnode = self.options.render.call(self, function h(tag, data, children) {
       if (Array.isArray(data)) { children = data; data = {}; }
       if (data && data.ref) self.$refs[data.ref] = { initialSelected: null };
       return { tag, data: data || {}, children: children || [] };
-    });
+    }); };
+    this.draw();
     this.$el = new El('div', 'v-card collapsable-card q2-chart-card');
+    this.$el.appendChild(new El('div', 'q2-chart-seat'));
     return this;
   };
   Vue.prototype.$watch = function (get, f) { this.watchers.push({ get, f }); };
@@ -63,7 +65,7 @@ function page(options) {
   Section.super = Vue;
   Section.extend = o => { extended.push(o); if (options.broken) throw new Error('another Fluidd'); return { own: o }; };
   function ThermalChart() {}
-  const temp = { $store: store, $vuetify: { breakpoint: { mobile: !!options.mobile } }, $i18n: { locale: options.lang || 'pl' },
+  const temp = { $refs: {}, $store: store, $vuetify: { breakpoint: { mobile: !!options.mobile } }, $i18n: { locale: options.lang || 'pl' },
     $options: { components: { ThermalChart } } };
   const column = new El('div', 'list-group'), el = new El('div', 'v-card collapsable-card'), next = new El('div', 'v-card collapsable-card');
   const card = { $props: { layoutPath: 'dashboard.temperature-card' }, $parent: temp, $el: el, isEnabled: true,
@@ -75,6 +77,12 @@ function page(options) {
     el.appendChild(new El('div', 'v-data-table temperature-table'));
     line = el.appendChild(new El('hr', 'v-divider'));
     chart = el.appendChild(new El('div', 'chart'));
+    temp.$refs.thermalchart = { $el: chart };
+  }
+  if (options.wrapped) {                                  // the element names Fluidd's temperature card, around it
+    card.$children = [el.__vue__];
+    Object.assign(temp, { $el: el, $children: [card] });
+    el.__vue__ = temp;
   }
   body.appendChild(column); column.appendChild(el); column.appendChild(next);
   const document = { body, head, createElement: t => new El(t), getElementById: id => head.all().find(e => e.id === id) || null,
@@ -90,7 +98,9 @@ function page(options) {
   const live = () => made.filter(v => !v.destroyed);
   const look = () => {
     const ours = column.children.filter(e => e.has('q2-chart-card'));
-    const one = live()[0], node = one && one.vnode;
+    const one = live()[0];
+    if (one) one.draw();
+    const node = one && one.vnode, seat = one && one.$el.querySelector('.q2-chart-seat');
     const inner = node ? node.children[0].children[0] : null;
     return { sections: ours.length, vms: live().length, destroyed: made.reduce((n, v) => n + v.destroyed, 0),
       order: column.children.map(e => e === el ? 'thermals' : e === next ? 'next' : e.has('q2-chart-card') ? 'chart' : '?'),
@@ -99,10 +109,12 @@ function page(options) {
       collapsable: node ? node.data.props.collapsable : null, layoutPath: node ? node.data.props.layoutPath || null : null,
       classes: node ? node.data.staticClass : null,
       chartTag: inner ? inner.tag.name : null, height: inner ? inner.data.props.height : null,
-      hidden: !!chart && chart.has('q2-chart-elsewhere'), lineHidden: !!line && line.has('q2-chart-noline') };
+      hidden: !!chart && chart.has('q2-chart-elsewhere'), lineHidden: !!line && line.has('q2-chart-noline'),
+      at: !chart || !chart.parentElement ? null : chart.parentElement === el ? 'thermals' : chart.parentElement === seat ? 'section' : '?' };
   };
   const own = () => extended[extended.length - 1].computed;
-  return { body, column, el, next, card, store, stored, made, extended, warnings, change, look, own, live,
+  const drop = () => { delete temp.$refs.thermalchart; };             // Fluidd destroys its chart, the element is ours to clear
+  return { body, column, el, next, card, temp, chart, drop, store, stored, made, extended, warnings, change, look, own, live,
     css: () => head.all().map(e => e.textContent).join('') };
 }
 const out = {};
@@ -112,20 +124,30 @@ out.closed = p.own().isCollapsed.get(); out.canFold = [p.own()._collapsable(), p
 p.own().isCollapsed.set(false); out.opened = [p.own().isCollapsed.get(), Object.values(p.stored)];
 p.own().isCollapsed.set(true); out.shut = [p.own().isCollapsed.get(), Object.values(p.stored)];
 p.change(); p.change(); out.twice = p.look();
+p.own().isCollapsed.set(false); p.change(); out.openLook = p.look();
+const gone = p.chart; p.drop(); p.change(); p.change(); out.thrown = [p.look(), gone.parentElement === null];
+const fresh = p.el.appendChild(new (p.chart.constructor)('div', 'chart')); p.temp.$refs.thermalchart = { $el: fresh }; p.change();
+out.back = [p.look(), fresh.parentElement === p.live()[0].$el.querySelector('.q2-chart-seat')];
+p.own().isCollapsed.set(true); p.change(); out.closedAgain = [fresh.has('q2-chart-elsewhere'), fresh.parentElement === p.el];
+fresh.remove(); p.el.appendChild(gone); p.temp.$refs.thermalchart = { $el: gone }; p.change();
 p.column.insertBefore(p.next, p.live()[0].$el); p.change(); out.moved = p.look();
-const watcher = p.live()[0].watchers[0]; p.store.state.charts.selectedLegends = { extruder: false };
-watcher.f(watcher.get.call(p.live()[0]));
-const told = p.live()[0].$refs.chart.initialSelected;
-out.legend = [told, told !== p.store.state.charts.selectedLegends];
+const q = page({ collapsed: true, stored: { 'q2-chart-open': '1' } }); q.look();
+const watcher = q.live()[0].watchers[1]; q.store.state.charts.selectedLegends = { extruder: false };
+watcher.f(watcher.get.call(q.live()[0]));
+const told = q.live()[0].$refs.chart.initialSelected;
+out.legend = [told, told !== q.store.state.charts.selectedLegends];
 p.store.state.config.layoutMode = true; p.change(); out.editing = p.look();
 p.store.state.config.layoutMode = false; p.change(); out.edited = p.look();
 p.store.state.config.uiSettings.general.chartVisible = false; p.change(); out.switchedOff = p.look();
 p.store.state.config.uiSettings.general.chartVisible = true; p.change(); out.switchedOn = p.look();
 p.el.remove(); p.change(); out.left = p.look();
 out.off = page({ chartVisible: false }).look();
-out.mobile = page({ mobile: true }).look();
+out.wrapped = page({ wrapped: true }).look();
+out.mobile = page({ mobile: true, collapsed: true, stored: { 'q2-chart-open': '1' } }).look();
 out.early = page({ klippy: false }).look();
 out.collapsed = page({ collapsed: true }).look();
+out.collapsedOpen = page({ collapsed: true, stored: { 'q2-chart-open': '1' } }).look();
+out.openStart = page({ stored: { 'q2-chart-open': '1' } }).look();
 const r = page({ stored: { 'q2-chart-open': '1' } }); out.remembered = r.own().isCollapsed.get();
 const b = page({ noStore: true, lang: 'en' }); out.blocked = [b.look().title, b.own().isCollapsed.get()];
 b.own().isCollapsed.set(false); out.blockedOpened = b.own().isCollapsed.get();
@@ -162,12 +184,19 @@ class ChartSectionTest(unittest.TestCase):
         self.assertTrue(start["parentIsThermals"])                              # so it has Fluidd's store, theme, words
         self.assertIsNone(start["layoutPath"])                                  # Fluidd's saved layout is not touched
 
-    def test_it_holds_fluidds_own_chart_and_fluidds_copy_is_folded_away(self):
-        start = self.out["start"]
-        self.assertEqual((start["chartTag"], start["height"]), ("ThermalChart", "260px"))
-        self.assertEqual(self.out["mobile"]["height"], "180px")
-        self.assertEqual((start["hidden"], start["lineHidden"]), (True, True))
-        self.assertIsNone(self.out["early"]["chartTag"])                        # no chart before the printer's data
+    def test_it_holds_fluidds_own_chart_moved_over_and_never_a_second_one(self):
+        start = self.out["start"]                                              # closed: the chart waits at home, unseen
+        self.assertEqual((start["at"], start["hidden"], start["lineHidden"], start["chartTag"]), ("thermals", True, True, None))
+        for got in (self.out["openStart"], self.out["openLook"]):              # open: Fluidd's one chart is in it
+            self.assertEqual((got["at"], got["hidden"], got["chartTag"]), ("section", False, None))
+        self.assertIsNone(self.out["early"]["chartTag"])
+
+    def test_with_thermals_folded_it_makes_a_chart_and_gives_way_to_fluidds_own(self):
+        thrown, cleared = self.out["thrown"]
+        self.assertEqual((thrown["chartTag"], thrown["height"], cleared), ("ThermalChart", "260px", True))
+        back, moved = self.out["back"]
+        self.assertEqual((back["chartTag"], moved), (None, True))
+        self.assertEqual(self.out["closedAgain"], [True, True])
 
     def test_fluidds_copy_is_out_of_sight_but_keeps_its_size(self):
         """3.12.2026, the author's printer: squeezed to height 0, Fluidd's chart logged "Dom has no width or height"
@@ -191,13 +220,21 @@ class ChartSectionTest(unittest.TestCase):
         self.assertNotIn("addEventListener('click'", source)
         self.assertNotIn("font", self.out["css"])
 
+    def test_it_is_found_when_the_element_names_an_outer_component(self):
+        """5.12.2026, a pretend printer: after a visit to another page the element of "Thermals" named the component
+        around the card, and the section did not come back until the page was reloaded."""
+        got = self.out["wrapped"]
+        self.assertEqual((got["sections"], got["order"], got["hidden"]), (1, ["thermals", "chart", "next"], True))
+
     def test_one_section_only_and_it_stays_under_thermals(self):
         self.assertEqual((self.out["twice"]["sections"], self.out["twice"]["vms"]), (1, 1))
         self.assertEqual(self.out["moved"]["order"], ["thermals", "chart", "next"])
 
     def test_it_is_there_when_thermals_itself_is_folded(self):
-        got = self.out["collapsed"]
+        self.assertEqual((self.out["collapsed"]["sections"], self.out["collapsed"]["chartTag"]), (1, None))
+        got = self.out["collapsedOpen"]
         self.assertEqual((got["sections"], got["chartTag"]), (1, "ThermalChart"))
+        self.assertEqual((self.out["mobile"]["sections"], self.out["mobile"]["height"]), (1, "180px"))
 
     def test_a_click_on_a_sensor_name_reaches_this_chart_too(self):
         self.assertEqual(self.out["legend"], [{"extruder": False}, True])

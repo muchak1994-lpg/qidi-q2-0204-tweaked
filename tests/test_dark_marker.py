@@ -113,7 +113,7 @@ class MarkerTest(unittest.TestCase):
         del k.objects["smart_output_pin caselight"], k.objects["ai_func_manager"]
         k.run()
 
-    def test_the_module_ships_it_and_the_dark_mode_has_the_flag_it_reads(self):
+    def test_the_module_ships_it(self):
         module = json.loads((DARK / "module.json").read_text(encoding="utf-8"))
         files = module["files"]
         self.assertEqual(files["/home/qidi/klipper/klippy/extras/q2_dark_marker.py"],
@@ -122,7 +122,6 @@ class MarkerTest(unittest.TestCase):
                          {"source": "files/q2_dark_marker.cfg"})
         self.assertRegex((DARK / "files" / "q2_dark_marker.cfg").read_text(encoding="utf-8"),
                          r"(?m)^\[q2_dark_marker\]$")
-        self.assertIn("self.q2_ai_off = not on", json.dumps(files).replace("\\r\\n", "\n"))
 
     def test_both_sides_mean_the_same_file_and_the_mark_outlives_several_beats(self):
         marker, gate = load(MARKER, "q2_dark_marker"), load(GATE, "q2gate_for_marker")

@@ -5,3 +5,5 @@
 modules/*/files/** text eol=lf
 # The update-from-Fluidd module copies these tools to the printer too: LF for the same reason.
 tools/*.py text eol=lf
+# The module definitions too: a module's test wants them without CR on Windows as well.
+modules/*/module.json text eol=lf
