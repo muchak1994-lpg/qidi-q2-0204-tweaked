@@ -158,7 +158,7 @@ class Q2ThrCheck:
         want_save = gcmd.get_int("SAVE", 0, minval=0, maxval=1)
         self.last = {"done": False}
         rate, gap = self.measure()
-        gcmd.respond_info("TWEAKED_THR_CHECK: reading the toolhead's bootloader and firmware (read only, "
+        gcmd.respond_info("TWEAKED_THR_CHECK: reading the bootloader and firmware of the head board (read only, "
                           "about a minute)...")
         try:
             boot, region, version = self.read_flash(gcmd)

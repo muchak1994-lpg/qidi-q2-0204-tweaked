@@ -728,7 +728,7 @@ class ToolheadPositionTests(unittest.TestCase):
     """25.11.2026: the alarms on an empty plate may depend on where the toolhead and the bed stand; the log says where."""
 
     def lines(self, rig):
-        return [m for m in rig.messages if "the toolhead is at" in m]
+        return [m for m in rig.messages if "the head is at" in m]
 
     def test_the_position_and_the_homed_axes_are_written_down(self):
         rig = Rig(positives=[], toolhead={"position": [260.0, 260.0, 50.0, 0.0], "homed_axes": "xyz"})
@@ -745,7 +745,7 @@ class ToolheadPositionTests(unittest.TestCase):
         for toolhead in (None, {}, {"position": "bad"}):
             rig = Rig(positives=[], toolhead=toolhead)
             rig.run()
-            self.assertIn("the toolhead is at unknown", self.lines(rig)[0])
+            self.assertIn("the head is at unknown", self.lines(rig)[0])
             self.assertIn(NOTHING, rig.messages)
 
 
