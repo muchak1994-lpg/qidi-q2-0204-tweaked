@@ -42,7 +42,7 @@ class AwayFromTheFrontTest(unittest.TestCase):
         macro = cut_macro(apply(QIDI))
         self.assertEqual(last_move(cut_macro(QIDI)), ["G1", "X15", "F3000"])  # QIDI: left at the wall
         move = last_move(macro)
-        self.assertEqual(move[:2], ["G1", "Y50"])
+        self.assertEqual(move[:2], ["G1", "Y35"])
         self.assertLessEqual(float(move[2][1:]), 15000)  # not faster than the cutter's own moves
 
     def test_the_cutting_itself_is_untouched(self):
@@ -54,6 +54,15 @@ class AwayFromTheFrontTest(unittest.TestCase):
 
     def test_the_module_is_taken_out_completely(self):
         self.assertEqual(install.strip_config_edits(apply(QIDI), [MOD], CFG), QIDI)
+
+    def test_a_printer_with_the_first_version_gets_back_to_qidis_lines_and_then_the_new_one(self):
+        """The first version (50 mm) was tried on a printer: it gets back to QIDI's lines and then the new ones."""
+        self.assertTrue(SPEC["previous"])
+        for earlier in SPEC["previous"]:
+            on_printer = apply(QIDI, earlier)
+            self.assertNotEqual(on_printer, QIDI)
+            self.assertEqual(install.strip_config_edits(on_printer, [MOD], CFG), QIDI)
+            self.assertEqual(apply(install.strip_config_edits(on_printer, [MOD], CFG)), apply(QIDI))
 
     def test_a_printer_without_the_stock_lines_is_refused_not_guessed(self):
         with self.assertRaises(build.BuildError):
