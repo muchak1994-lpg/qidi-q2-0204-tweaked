@@ -96,6 +96,7 @@ BEFORE = {
     "own": {"files": {"/usr/local/lib/a.py": {"source": "a.py"}, "/usr/local/lib/b.py": {"source": "b.py"}}},
     "code": {"files": {"/home/qidi/a.py": {"edits": edits("x")}}},
     "conf": {"files": {"/home/qidi/a.cfg": {"base": "printer", "edits": edits("x")}}},
+    "bytes": {"files": {"/home/qidi/prog": {"byte_edits": [[0, "aa", "bb"], [4, "cc", "dd"]]}}},
 }
 
 
@@ -143,13 +144,41 @@ class ForTheComputer(unittest.TestCase):
                     self.assertEqual(release.needs_pc(self.now(**{mid: spec}), "1.5.1", repo), {"1.5.1": "why"})
                     self.listing(repo, {})
 
+    def test_what_the_printer_would_pass_over_in_silence_needs_an_entry_too(self):
+        """Second review, 6.12.2026: each of these was installed from Fluidd, or skipped, without a word."""
+        conf, own = BEFORE["conf"]["files"], BEFORE["own"]["files"]
+        cases = {
+            # the last module to edit one of QIDI's code files stops: nobody takes the old change out
+            "code": {"files": {}},
+            # the printer never writes bytes: any change of them, here one taken back
+            "bytes": {"files": {"/home/qidi/prog": {"byte_edits": [[0, "aa", "bb"]]}}},
+            # its first file of its own would make an installed module look absent
+            "conf": {"files": dict(conf, **{"/usr/local/lib/first.py": {"source": "first.py"}})},
+            # a generated file makes the printer pass over the whole module
+            "own": {"files": dict(own, **{"/usr/local/lib/gen": {"generator": "screen", "result_sha256": "cc"}})},
+        }
+        with tempfile.TemporaryDirectory() as d:
+            repo = self.repo(d)
+            for mid, spec in cases.items():
+                with self.subTest(mid):
+                    with self.assertRaisesRegex(release.ReleaseError, "(?s)%s: .*NEEDS-PC.json" % mid):
+                        release.needs_pc(self.now(**{mid: spec}), "1.5.1", repo)
+
+    def test_without_the_tag_of_an_earlier_release_nothing_is_compared_so_none_is_made(self):
+        """gh release create makes the tag on GitHub only: without git fetch --tags 1.5.1 would go out unchecked."""
+        with tempfile.TemporaryDirectory() as d:
+            repo = self.repo(d, tag="v1.4.6")
+            with self.assertRaisesRegex(release.ReleaseError, "git fetch --tags"):
+                release.needs_pc(self.now(), "1.5.1", repo)
+
     def test_changes_the_printer_makes_or_sees_itself_need_no_entry(self):
         with tempfile.TemporaryDirectory() as d:
             repo = self.repo(d)
-            same = self.now(code={"files": {}},  # taken out of QIDI's file by the printer ("dropped")
+            same = self.now(code={"files": {}},  # another module still edits the file, so the printer takes it out
                             act={"short": "other words"},
                             own={"files": dict(BEFORE["own"]["files"], **{"/usr/local/lib/c.py": {"source": "c.py"}})})
-            self.assertEqual(release.needs_pc(same + [{"id": "new", "actions": [["x"]]}], "1.5.1", repo), {})
+            more = [{"id": "new", "actions": [["x"]]}, {"id": "heir", "files": {"/home/qidi/a.py": {"edits": edits("y")}}}]
+            self.assertEqual(release.needs_pc(same + more, "1.5.1", repo), {})
 
     def test_every_listed_release_up_to_this_one_travels_with_it(self):
         with tempfile.TemporaryDirectory() as d:

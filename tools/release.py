@@ -230,6 +230,7 @@ def listed_for_pc(repo):
 def computer_changes(modules, previous):
     """What differs from the modules of the release before and no printer can do, or even notice, by itself."""
     now, found = {m["id"]: m for m in modules}, []
+    edited = {p for m in modules for p, s in m.get("files", {}).items() if s.get("edits")}
     for mid, old in sorted(previous.items()):
         new = now.get(mid)
         if new is None:
@@ -238,13 +239,21 @@ def computer_changes(modules, previous):
         for key in ("actions", "generate"):
             if old.get(key) != new.get(key):
                 found.append('%s: "%s" changed' % (mid, key))
-        for path, spec in sorted(old.get("files", {}).items()):
-            kept = new.get("files", {}).get(path)
-            if "generator" in spec:
-                if kept != spec:
+        had, has = old.get("files", {}), new.get("files", {})
+        for path in sorted(set(had) | set(has)):
+            before, after = had.get(path, {}), has.get(path, {})
+            if "generator" in before or "generator" in after:
+                if before != after:  # a new one too: the printer passes over a whole module that has one
                     found.append("%s: the generated file %s changed" % (mid, path))
-            elif kept is None and (not spec.get("edits") or spec.get("base") == "printer"):
-                found.append("%s: %s is no longer its file" % (mid, path))  # QIDI's code files go back: "dropped"
+            elif before.get("byte_edits") != after.get("byte_edits"):
+                found.append("%s: the byte edits of %s changed" % (mid, path))  # the printer never writes bytes
+            elif path in had and path not in has:
+                # an edit of one of QIDI's code files is taken out by the printer, as long as some module still edits it
+                if not before.get("edits") or before.get("base") == "printer" or path not in edited:
+                    found.append("%s: %s is no longer its file" % (mid, path))
+        if had and not any("source" in s for s in had.values()) and any("source" in s for s in has.values()):
+            # the printer takes a module none of whose own files is there for absent: an installed one would be skipped
+            found.append("%s: its first file of its own" % mid)
     return found
 
 
@@ -255,6 +264,9 @@ def needs_pc(modules, version, repo=REPO):
     listed = {v: why for v, why in listed_for_pc(repo).items() if _number(v) <= wanted}
     releases = _released_modules(repo)  # newest first
     before = next((v for v, _ in releases if _number(v) < wanted), None)
+    if wanted > FIRST_FOR_PRINTERS and (before is None or _number(before) < FIRST_FOR_PRINTERS):
+        raise ReleaseError("the tag of the release before %s is not here, so nothing can be compared: git fetch --tags"
+                           % version)
     if before and _number(before) >= FIRST_FOR_PRINTERS and version not in listed:
         found = computer_changes(modules, {m["id"]: m for v, m in releases if v == before})
         if found:
