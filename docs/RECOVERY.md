@@ -100,7 +100,16 @@ After reaching 01.01.02.04: bed leveling and input shaping, then `py tools/print
 ### Before option 2 or 3, save from the printer
 
 A reflash (option 3) erases everything, the USB package (option 2) replaces the configuration. Copy to your
-PC first (Fluidd → Configuration lets you download files):
+PC first. The installer does it for you (it only reads the printer, on any firmware):
+
+```
+py tools/install.py backup --host PRINTER_IP
+```
+
+It puts the whole configuration folder into `backups/config-…` on your PC; every `plan`, `install` and
+`uninstall` does the same before anything else. The folder can hold private things (for example the name of
+your notification channel): do not send it to anyone. Without the installer, Fluidd → Configuration lets you
+download files. What matters:
 
 - `printer.cfg` – the block at the end (`#*# SAVE_CONFIG`) holds your input shaper, bed mesh and Z offset;
   you can copy those values back later instead of recalibrating;

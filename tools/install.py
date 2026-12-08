@@ -9,6 +9,8 @@
     --skip MODULE (repeatable) leaves a module out; --with MODULE adds an optional one
 
 install:
+  0. first of all, for every command: the whole configuration folder of the printer is copied to the PC
+     (backups/config-...). The command "backup" does only this.
   1. checks: firmware 01.01.02.04; printer idle (not printing, paused or heating)
   2. builds every file on the PC (tools/build.py) and compares with the printer:
      each file must be the 02.04 original or already our version - otherwise stop
@@ -49,6 +51,7 @@ import tailscale_setup  # noqa: E402
 REPO = Path(__file__).resolve().parent.parent
 VERSION = (REPO / "VERSION").read_text(encoding="utf-8").strip() if (REPO / "VERSION").is_file() else "dev"
 BACKUPS = REPO / "backups"
+CONFIG_DIR = "/home/qidi/printer_data/config"
 SERVICES = {"klipper": "klipper.service", "moonraker": "moonraker.service",
             "algo_app": "algo_app.service", "qidi-client": "qidi-client.service"}
 RESTART_ORDER = ["klipper", "moonraker", "algo_app", "qidi-client"]
@@ -315,6 +318,20 @@ class SSHPrinter:
         if cache is not None:
             cache.save()
         return result
+
+    def config_files(self):
+        """{relative path: bytes} of the whole configuration folder; {} when the printer has none. Read only, as root
+        (some files are readable by their owner only). tar's 1 = a file changed while being read: the rest is good."""
+        folder = shlex.quote(CONFIG_DIR)
+        data = self._run("test -d %s || exit 0; tar -C %s -chf - .; test $? -le 1" % (folder, folder), sudo=True)
+        files = {}
+        if data:
+            with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+                for member in tar:
+                    name = posixpath.normpath(member.name)
+                    if member.isfile() and not posixpath.isabs(member.name) and ".." not in member.name.split("/"):
+                        files[name] = tar.extractfile(member).read()
+        return files
 
     def read(self, path):
         out = self._run("test -f %s && base64 -w0 %s || echo -n MISSING" % ((shlex.quote(path),) * 2), sudo=True)
@@ -779,7 +796,8 @@ def only_our_places_differ(path, current):
 
 
 OTHER_MODS_HINT = ("\nIf this printer has other modifications (other community fixes, manual edits), put the "
-                   "official 01.01.02.04 back first - re-install it from USB, see docs/RECOVERY.md option 2 - "
+                   "official 01.01.02.04 back first - re-install it from USB, see docs/RECOVERY.md option 2 "
+                   "(it replaces your configuration: have a copy first, install.py backup) - "
                    "and run the installer again."
                    "\nIt can also be a half-restored printer: the version check only reads a manifest file, so a printer "
                    "that was restored with another tool, or went back from 01.01.03.x, can pass it while some files "
@@ -1400,6 +1418,41 @@ def undo_action(action):
         if tuple(action[:2]) == key:
             return fn(action)
     return None
+
+
+def _folder_files(folder):
+    return {f.relative_to(folder).as_posix(): f.read_bytes() for f in folder.rglob("*") if f.is_file()}
+
+
+def save_config_copy(p, host, backups=None):
+    """Copy the printer's whole configuration folder to the PC and say where; None when the printer has no such folder.
+
+    Made before the installer checks or advises anything: QIDI's update package from USB empties that folder. When
+    nothing changed since the last copy, that copy is returned. The name does not start with "printer-", so it is never
+    taken for the backup of an install."""
+    files = p.config_files()
+    if not files:
+        return None
+    backups = Path(BACKUPS if backups is None else backups)
+    stem = "config-%s-" % host.replace(":", "_")
+    try:
+        older = sorted(f for f in backups.glob(stem + "*") if f.is_dir() and not f.name.endswith(".part"))
+        if older and _folder_files(older[-1]) == files:
+            return older[-1]
+        stamp = stem + time.strftime("%Y%m%d-%H%M%S")
+        folder, number = backups / stamp, 1
+        while folder.exists():
+            number += 1
+            folder = backups / ("%s-%d" % (stamp, number))
+        part = folder.with_name(folder.name + ".part")  # a copy cut short never looks like a whole one
+        for name, data in files.items():
+            target = part / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        part.rename(folder)
+    except OSError as exc:
+        raise InstallError("could not save the copy of your configuration on this PC, so nothing was changed: %s" % exc)
+    return folder
 
 
 def _printer_id(p):
@@ -2047,7 +2100,8 @@ def _start_log(command):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Install QIDI Q2 02.04 Tweaked on the printer.")
-    ap.add_argument("command", choices=("plan", "install", "uninstall"))
+    ap.add_argument("command", choices=("plan", "install", "uninstall", "backup"),
+                    help="backup: only copy the printer's configuration folder to this PC")
     ap.add_argument("--host", required=True, help="printer IP address")
     ap.add_argument("--user", default="mks")
     ap.add_argument("--port", type=int, default=22)
@@ -2077,10 +2131,18 @@ def main(argv=None):
     if log_path:
         detail("Log (no password in it): %s" % log_path)
     p = None
+    saved = None
     try:
         p = SSHPrinter.open(args.host, args.user, args.port)
         if isinstance(p, SSHPrinter):
             p.use_hash_cache(HashCache(hash_cache_file(_printer_id(p), args.host)), rehash=args.rehash)
+        saved = save_config_copy(p, args.host)  # first of all: whatever follows, the user's settings are on the PC
+        if saved:
+            print("Your configuration is saved on this PC: %s (private - do not send it to anyone)" % short_path(saved))
+        if args.command == "backup":
+            if not saved:
+                raise InstallError("no configuration folder found on this printer - nothing was copied")
+            return 0
         if args.command == "install":
             check_updater_idle(p)  # an uninstall stops the updater itself; plan changes nothing
         check_printer(p, require_idle=args.command != "plan")
@@ -2154,6 +2216,9 @@ def main(argv=None):
         return 0
     except (InstallError, build.BuildError) as exc:
         print("STOPPED:", exc)
+        if saved and OTHER_MODS_HINT in str(exc):
+            print("\nThe USB package replaces your configuration. A copy of it, made just now, is in %s - take your "
+                  "calibration values back from there afterwards." % short_path(saved))
         if has_log() and sys.stdout.path:
             print("Full log: %s" % short_path(sys.stdout.path))
         return 1

@@ -97,8 +97,16 @@ i ponownie `py tools/install.py install`.
 
 ### Przed opcją 2 lub 3 zgraj z drukarki
 
-Reflash (opcja 3) kasuje wszystko, paczka z USB (opcja 2) podmienia konfigurację. Najpierw skopiuj na komputer
-(Fluidd → Konfiguracja pozwala pobierać pliki):
+Reflash (opcja 3) kasuje wszystko, paczka z USB (opcja 2) podmienia konfigurację. Najpierw skopiuj na komputer.
+Instalator zrobi to za Ciebie (z drukarki tylko czyta, przy każdym firmware):
+
+```
+py tools/install.py backup --host IP_DRUKARKI
+```
+
+Cały folder konfiguracji trafia do `backups/config-…` na komputerze; tak samo robi każde `plan`, `install` i
+`uninstall`, zanim zrobi cokolwiek innego. W folderze mogą być prywatne rzeczy (np. nazwa Twojego kanału
+powiadomień): nie wysyłaj go nikomu. Bez instalatora pliki pobierzesz we Fluidd → Konfiguracja. Ważne są:
 
 - `printer.cfg` – blok na końcu (`#*# SAVE_CONFIG`) to Twój input shaper, siatka stołu i offset Z;
   można potem przepisać te wartości zamiast kalibrować od nowa;

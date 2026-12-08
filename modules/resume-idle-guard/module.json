@@ -1,0 +1,37 @@
+{
+ "id": "resume-idle-guard",
+ "group": "Printing and movement",
+ "short": "Resume: pause time limit stays until printing",
+ "order": 17,
+ "title": "Resume: the long idle limit of a pause stays until the print goes on, a resume that breaks only cools the nozzle",
+ "files": {
+  "/home/qidi/printer_data/config/klipper-macros-qd/gcode_macro.cfg": {
+   "base": "printer",
+   "stock_sha256": "6c7cca893f4d57f9c170fca90bf3c30fbf821ba25ea3e9a789898a1988d33927",
+   "edits": [
+    [
+     "        SET_IDLE_TIMEOUT TIMEOUT=259200   #72H\n",
+     "        SET_IDLE_TIMEOUT TIMEOUT=259200   #72H\n        UPDATE_DELAYED_GCODE ID=_TWEAKED_RESUME_GUARD DURATION=0  # q2-resume-idle-guard: a new pause ends the watch of the last resume\n"
+    ],
+    [
+     "            SET_IDLE_TIMEOUT TIMEOUT={printer.configfile.settings.idle_timeout.timeout}\n            MOVE_TO_TRASH\n            {% if etemp > 0 %}\n",
+     "            UPDATE_DELAYED_GCODE ID=_TWEAKED_RESUME_GUARD DURATION=300  # q2-resume-idle-guard: the long limit of the pause stays while this resume heats and primes\n            MOVE_TO_TRASH\n            {% if etemp > 0 %}\n"
+    ],
+    [
+     "            RESTORE_GCODE_STATE NAME=PAUSE MOVE=1 MOVE_SPEED=15\n            BASE_RESUME\n        {% else %}\n            SET_IDLE_TIMEOUT TIMEOUT={printer.configfile.settings.idle_timeout.timeout}\n            {% if etemp > 0 %}\n",
+     "            RESTORE_GCODE_STATE NAME=PAUSE MOVE=1 MOVE_SPEED=15\n            BASE_RESUME\n            SET_IDLE_TIMEOUT TIMEOUT={printer.configfile.settings.idle_timeout.timeout}  # q2-resume-idle-guard: the short limit comes back only now, the print goes on\n        {% else %}\n            UPDATE_DELAYED_GCODE ID=_TWEAKED_RESUME_GUARD DURATION=300  # q2-resume-idle-guard: the long limit of the pause stays while this resume heats and primes\n            {% if etemp > 0 %}\n"
+    ],
+    [
+     "            BASE_RESUME       \n            {% if tool_change == 0 %}\n",
+     "            BASE_RESUME       \n            SET_IDLE_TIMEOUT TIMEOUT={printer.configfile.settings.idle_timeout.timeout}  # q2-resume-idle-guard: the short limit comes back only now, the print goes on\n            {% if tool_change == 0 %}\n"
+    ]
+   ]
+  },
+  "/home/qidi/printer_data/config/klipper-macros-qd/q2_resume_guard.cfg": {
+   "source": "files/q2_resume_guard.cfg"
+  }
+ },
+ "restart": [
+  "klipper"
+ ]
+}

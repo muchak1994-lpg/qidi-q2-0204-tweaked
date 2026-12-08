@@ -1,0 +1,41 @@
+{
+ "id": "short-start-purge",
+ "group": "Printing and movement",
+ "short": "Shorter purge at print start (off until set)",
+ "order": 126,
+ "title": "Print start: shorter nozzle purge while the filament has not been changed (does nothing until switched on with TWEAKED_SHORT_PURGE MM=40)",
+ "files": {
+  "/home/qidi/printer_data/config/klipper-macros-qd/gcode_macro.cfg": {
+   "base": "printer",
+   "stock_sha256": "6c7cca893f4d57f9c170fca90bf3c30fbf821ba25ea3e9a789898a1988d33927",
+   "edits": [
+    [
+     "[gcode_macro CLEAR_NOZZLE]\ngcode:\n    {% set hotendtemp = params.HOTEND|default(250)|int %}\n",
+     "[gcode_macro CLEAR_NOZZLE]\ngcode:\n    {% set hotendtemp = params.HOTEND|default(250)|int %}\n    {% set purge = params.PURGE|default(80)|int %}  # q2-short-start-purge: PURGE=20..80 mm, anything else is QIDI's 80\n    {% if purge < 20 or purge > 80 %}{% set purge = 80 %}{% endif %}\n"
+    ],
+    [
+     "    G1 E5 F80\n    G92 E0\n    G1 E80 F300\n",
+     "    G1 E5 F80\n    G92 E0\n    G1 E{purge} F300\n"
+    ],
+    [
+     "    CLEAR_NOZZLE HOTEND={hotendtemp}\n",
+     "    _TWEAKED_START_PURGE HOTEND={hotendtemp}  # q2-short-start-purge: CLEAR_NOZZLE, shorter while the filament has not been changed\n"
+    ],
+    [
+     "    SET_PRINT_MAIN_STATUS MAIN_STATUS=filament_unload_7\n",
+     "    SET_PRINT_MAIN_STATUS MAIN_STATUS=filament_unload_7\n    _TWEAKED_PURGE_FORGET  # q2-short-start-purge: the filament is taken out\n"
+    ],
+    [
+     "    {% set mode = params.T|default(0)|int %}\n",
+     "    {% set mode = params.T|default(0)|int %}\n    _TWEAKED_PURGE_FORGET  # q2-short-start-purge: another filament may be loaded\n"
+    ]
+   ]
+  },
+  "/home/qidi/printer_data/config/klipper-macros-qd/q2_short_purge.cfg": {
+   "source": "files/q2_short_purge.cfg"
+  }
+ },
+ "restart": [
+  "klipper"
+ ]
+}

@@ -41,6 +41,9 @@ class FakePrinter:
             return firmware.MANIFEST_SHA256 if self.firmware_0204 else "0" * 64
         return sha(self.files[path][0]) if path in self.files else None
 
+    def config_files(self):
+        return {}  # no configuration folder, so main() writes no copy on this PC (see test_config_copy.py)
+
     def read(self, path):
         return self.files[path][0] if path in self.files else None
 
