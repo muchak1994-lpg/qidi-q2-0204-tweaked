@@ -139,14 +139,20 @@ class DryingTest(unittest.TestCase):
             self.assertEqual(rig.titles(), ["Filament drying started", "Filament drying halfway", "Filament drying finished"])
             self.assertEqual(rig.sent[2][3], "Drying time: 8h 00m")
 
-    def test_every_message_offers_a_picture(self):
+    def test_start_and_end_offer_a_picture_halfway_is_quiet_and_has_no_button(self):
+        # ntfy priority 2 = delivered without sound or vibration (halfway often falls in the night).
         for rig in self.each():
             rig.start(1)
             rig.wait(10)
             rig.run_out()
-            for args in rig.sent:
+            started, halfway, finished = rig.sent
+            for args in (started, finished):
                 self.assertEqual(args[0], "sh")
+                self.assertEqual(args[args.index("--prio") + 1], "3")
                 self.assertEqual(args[args.index("--action") + 1], "Get a photo=photo drying")
+            self.assertEqual(halfway[2], "Filament drying halfway")
+            self.assertEqual(halfway[halfway.index("--prio") + 1], "2")
+            self.assertNotIn("--action", halfway)
 
     def test_a_drying_stopped_early_says_so(self):
         for rig in self.each():

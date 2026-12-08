@@ -3,7 +3,8 @@
 # Q2 tweaked - phone notifications: filament drying in the chamber - started, halfway, finished (or stopped).
 #
 # QIDI's multi_color_controller says whether a drying runs and when it ends; this object looks at it every few seconds,
-# which needs no G-code queue, and starts the sender in the background. Each message has the button "Get a photo".
+# which needs no G-code queue, and starts the sender in the background. Each message but "halfway" (sent quietly) has
+# the button "Get a photo".
 # Two shapes of that state:
 #   01.01.02.04   drying.extra            {dry_state, end_time = clock time in seconds since 1970}
 #   03.x          filament_dry_extra      {dry_state, end_time = minutes left, rounded up}
@@ -118,7 +119,9 @@ class Q2DryingNotify:
         if not run['half'] and run['total'] is not None and elapsed >= run['total'] / 2.:
             run['half'] = True
             remaining = max(0., run['end'] - eventtime)
-            self._send('Filament drying halfway', '%s left, done at @@+%d@@' % (duration(remaining), int(remaining)), 3)
+            # Only for information and often in the night: priority 2 (no sound, no vibration) and no button.
+            self._send('Filament drying halfway', '%s left, done at @@+%d@@' % (duration(remaining), int(remaining)), 2,
+                       picture=False)
 
     def _finish(self, run, eventtime):
         gone = eventtime - run['start'] - OFF_LOOKS * PERIOD   # when it was last seen running, about
@@ -130,11 +133,12 @@ class Q2DryingNotify:
             self._send('Filament drying stopped', 'Stopped before its time, %s were left.'
                        % duration(run['end'] - (run['start'] + gone)), 3)
 
-    def _send(self, title, text, priority):
+    def _send(self, title, text, priority, picture=True):
         # The sender (sh + curl, with time limits) turns @@+SECONDS@@ into a clock time and does nothing when the
         # notifications are off.
+        button = ['--action', 'Get a photo=photo drying'] if picture else []
         self.senders.append(self.popen(
-            ['sh', SEND, title, text, '--prio', str(priority), '--action', 'Get a photo=photo drying'],
+            ['sh', SEND, title, text, '--prio', str(priority)] + button,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
 
