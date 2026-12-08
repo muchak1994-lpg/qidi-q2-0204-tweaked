@@ -131,7 +131,8 @@ removes the ones the update added (an older copy says so and changes nothing).
 
 **Other modifications on the printer?** The installer only accepts files that are QIDI's 01.01.02.04 originals
 or a version of ours. If you installed other fixes, re-install 01.01.02.04 from USB first
-([docs/RECOVERY.md](docs/RECOVERY.md), option 2), then run the installer.
+([docs/RECOVERY.md](docs/RECOVERY.md), option 2 - it replaces your `printer.cfg` and calibration, so save your
+files first), then run the installer.
 
 **Updating to a newer release** of this project: download it and run `install` again - earlier versions of
 our files are recognised and replaced (with a new backup). Changes: [CHANGELOG.md](CHANGELOG.md). Other ways back (re-install of

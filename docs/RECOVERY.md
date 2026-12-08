@@ -12,7 +12,7 @@ Pick the lightest option that solves your problem.
 | Option | When | What you lose |
 |---|---|---|
 | 1. `install.py uninstall` | You want stock 02.04 back, the printer works | nothing – your calibration stays |
-| 2. Re-install the official 02.04 package from USB | Something is broken and option 1 is not enough | nothing of QIDI's; files this project added stay until you run option 1 |
+| 2. Re-install the official 02.04 package from USB | Something is broken and option 1 is not enough | **your configuration**: `printer.cfg` with its calibration, and your own config changes ([save them first](#before-option-2-or-3-save-from-the-printer)) |
 | 3. Full reflash of the eMMC, then updates up to 02.04 | The system does not start, or you want a truly clean printer | everything on the printer: calibration, settings, files, history |
 
 ## Option 1 – uninstall (recommended)
@@ -36,6 +36,16 @@ The new Ethernet MAC file is removed as well; after the next reboot the printer 
 QIDI allows installing the **same** version again. This puts every QIDI file of the package back to the
 original.
 
+> **It also replaces your configuration.** Before installing, QIDI's package script deletes the files in
+> `printer_data/config` (Fluidd → Configuration), and the package then brings its own `printer.cfg`,
+> `moonraker.conf`, `crowsnest.conf` and `box.cfg`. Your input shaper, bed mesh, Z offset and PID values,
+> and any file or line you added yourself, are gone. The script keeps only `saved_variables.cfg` (and its
+> `.bak`), `timelapse.cfg`, `fluidd.cfg`, `MCU_ID.cfg` and `motion_accuracy_calibration.json`.
+> This was read from the 01.01.02.04 package scripts, not tried on a printer. Any other QIDI update
+> package may do the same.
+
+**First [copy your files to the PC](#before-option-2-or-3-save-from-the-printer).** Then:
+
 1. Run option 1 first if you can (it removes the firmware-download lock, which may block an update).
 2. Format a USB stick (FAT32). Create the folder `QD_Update` in its root.
 3. Put the official package **unextracted** into it:
@@ -44,7 +54,8 @@ original.
    `92308ee19ddd49b3e8229118a4950d6f0dec993a5e99709e4c88f7e22b89092e`).
 4. Insert the stick and follow QIDI's update prompt. Keep the printer (and a QIDI Box, if you have one)
    powered until it finishes.
-5. Afterwards run bed leveling and input shaping, as QIDI recommends.
+5. Afterwards run bed leveling and input shaping, as QIDI recommends, and check the Z offset. If you want
+   this project back, run `py tools/install.py install` again.
 
 ## Option 3 – full reflash, then updates **only up to 01.01.02.04**
 
@@ -86,9 +97,10 @@ the image or flashing tools.
 After reaching 01.01.02.04: bed leveling and input shaping, then `py tools/printer.py check` and
 `py tools/install.py install` again.
 
-### Before a reflash, save from the printer
+### Before option 2 or 3, save from the printer
 
-A reflash erases everything. Copy to your PC first (Fluidd → Configuration lets you download files):
+A reflash (option 3) erases everything, the USB package (option 2) replaces the configuration. Copy to your
+PC first (Fluidd → Configuration lets you download files):
 
 - `printer.cfg` – the block at the end (`#*# SAVE_CONFIG`) holds your input shaper, bed mesh and Z offset;
   you can copy those values back later instead of recalibrating;

@@ -121,7 +121,8 @@ aktualizacja (starsza kopia powie o tym i niczego nie zmieni).
 
 **Inne modyfikacje na drukarce?** Instalator przyjmuje tylko pliki będące oryginałami QIDI 01.01.02.04 albo
 naszą wersją. Jeśli masz inne poprawki, najpierw wgraj 01.01.02.04 z pendrive'a
-([docs/RECOVERY.pl.md](docs/RECOVERY.pl.md), opcja 2), potem uruchom instalator.
+([docs/RECOVERY.pl.md](docs/RECOVERY.pl.md), opcja 2 - podmienia `printer.cfg` z kalibracją, więc najpierw zgraj
+swoje pliki), potem uruchom instalator.
 
 **Aktualizacja do nowszego wydania** tego projektu: pobierz je i uruchom `install` jeszcze raz – nasze
 wcześniejsze wersje plików są rozpoznawane i podmieniane (z nową kopią). Zmiany: [CHANGELOG.md](CHANGELOG.md). Inne drogi powrotu (ponowne

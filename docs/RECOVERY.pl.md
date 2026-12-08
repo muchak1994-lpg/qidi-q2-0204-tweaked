@@ -11,7 +11,7 @@ Wybierz najlżejszą opcję, która rozwiązuje problem.
 | Opcja | Kiedy | Co tracisz |
 |---|---|---|
 | 1. `install.py uninstall` | Chcesz z powrotem fabryczne 02.04, drukarka działa | nic – kalibracja zostaje |
-| 2. Ponowne wgranie oficjalnej paczki 02.04 z USB | Coś jest zepsute, a opcja 1 nie wystarcza | nic z plików QIDI; pliki dodane przez projekt zostają, dopóki nie zrobisz opcji 1 |
+| 2. Ponowne wgranie oficjalnej paczki 02.04 z USB | Coś jest zepsute, a opcja 1 nie wystarcza | **swoją konfigurację**: `printer.cfg` z kalibracją i własne zmiany w konfiguracji ([najpierw je zgraj](#przed-opcją-2-lub-3-zgraj-z-drukarki)) |
 | 3. Pełny reflash eMMC, potem aktualizacje do 02.04 | System nie startuje albo chcesz naprawdę czystą drukarkę | wszystko na drukarce: kalibrację, ustawienia, pliki, historię |
 
 ## Opcja 1 – odinstalowanie (zalecana)
@@ -33,6 +33,17 @@ Plik z nowym adresem MAC też jest usuwany; po następnym restarcie drukarka zac
 
 QIDI pozwala wgrać **tę samą** wersję jeszcze raz. Wszystkie pliki QIDI z paczki wracają do oryginałów.
 
+> **Podmienia to też Twoją konfigurację.** Przed instalacją skrypt paczki QIDI kasuje pliki w
+> `printer_data/config` (Fluidd → Konfiguracja), a paczka przynosi potem własne `printer.cfg`,
+> `moonraker.conf`, `crowsnest.conf` i `box.cfg`. Znikają Twoje wartości input shapera, siatki stołu,
+> offsetu Z i PID oraz każdy plik i linijka dodane przez Ciebie. Skrypt zostawia tylko
+> `saved_variables.cfg` (i jego `.bak`), `timelapse.cfg`, `fluidd.cfg`, `MCU_ID.cfg` i
+> `motion_accuracy_calibration.json`.
+> Odczytane ze skryptów paczki 01.01.02.04, nie sprawdzone na drukarce. Każda inna paczka aktualizacji
+> QIDI może robić to samo.
+
+**Najpierw [zgraj swoje pliki na komputer](#przed-opcją-2-lub-3-zgraj-z-drukarki).** Potem:
+
 1. Jeśli możesz, najpierw zrób opcję 1 (zdejmuje blokadę folderu pobierania, która mogłaby przeszkodzić aktualizacji).
 2. Sformatuj pendrive (FAT32). W jego głównym katalogu utwórz folder `QD_Update`.
 3. Włóż do niego oficjalną paczkę **bez rozpakowywania**:
@@ -41,7 +52,8 @@ QIDI pozwala wgrać **tę samą** wersję jeszcze raz. Wszystkie pliki QIDI z pa
    `92308ee19ddd49b3e8229118a4950d6f0dec993a5e99709e4c88f7e22b89092e`).
 4. Włóż pendrive i postępuj według komunikatu aktualizacji QIDI. Nie wyłączaj drukarki (ani Boxa QIDI, jeśli go masz),
    dopóki się nie skończy.
-5. Potem zrób poziomowanie stołu i input shaping, jak zaleca QIDI.
+5. Potem zrób poziomowanie stołu i input shaping, jak zaleca QIDI, i sprawdź offset Z. Jeśli chcesz z
+   powrotem ten projekt, uruchom ponownie `py tools/install.py install`.
 
 ## Opcja 3 – pełny reflash, potem aktualizacje **tylko do 01.01.02.04**
 
@@ -83,9 +95,10 @@ do wgrywania.
 Po dojściu do 01.01.02.04: poziomowanie stołu i input shaping, potem `py tools/printer.py check`
 i ponownie `py tools/install.py install`.
 
-### Przed reflashem zgraj z drukarki
+### Przed opcją 2 lub 3 zgraj z drukarki
 
-Reflash kasuje wszystko. Najpierw skopiuj na komputer (Fluidd → Konfiguracja pozwala pobierać pliki):
+Reflash (opcja 3) kasuje wszystko, paczka z USB (opcja 2) podmienia konfigurację. Najpierw skopiuj na komputer
+(Fluidd → Konfiguracja pozwala pobierać pliki):
 
 - `printer.cfg` – blok na końcu (`#*# SAVE_CONFIG`) to Twój input shaper, siatka stołu i offset Z;
   można potem przepisać te wartości zamiast kalibrować od nowa;
