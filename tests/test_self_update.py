@@ -1051,6 +1051,60 @@ class Pieces(unittest.TestCase):
             self.assertIn("1.4.2", order[0])
             self.assertEqual(order[1], ("9.9.9", (1, 4, 2)))
 
+    def test_a_check_of_a_release_for_the_computer_offers_no_install(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "request").mkdir()
+            (Path(d) / "request" / "check").write_bytes(b"")
+            said, sent = [], []
+
+            class Fake:
+                pending_file = Path(d) / "pending.json"
+                for_computer = True
+
+                def check(self):
+                    return "9.9.9", (1, 4, 2)
+
+            real = q2u.offer
+            with mock.patch.object(q2u, "offer",
+                                   lambda *a, **k: real(*a, respond=sent.append, **k)):
+                self.assertEqual(q2u.serve(state=d, make=Fake, say=said.append), 0)
+            text = " ".join(sent)
+            self.assertIn("New version 9.9.9 is ready. Attention: installation requires a computer.", text)
+            for word in ("prompt_button", "prompt_footer_button", "Install"):
+                self.assertNotIn(word, text)
+            self.assertIn("installation requires a computer", said[0])
+            self.assertNotIn("asks to install", said[0])
+
+    def serve_once(self, what, outcome):
+        """One request `what` against an updater that ends with `outcome`; returns what went to the phone."""
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "request").mkdir()
+            (Path(d) / "request" / what).write_bytes(b"")
+            told = []
+
+            class Fake:
+                pending_file = Path(d) / "pending.json"
+
+                def run_update(self):
+                    if isinstance(outcome, Exception):
+                        raise outcome
+                    return outcome
+
+                def check(self):
+                    return None
+
+            q2u.serve(state=d, make=Fake, say=lambda text: None, phone=told.append)
+            return told
+
+    def test_the_phone_is_told_how_an_install_ended(self):
+        self.assertEqual(self.serve_once("apply", "Tweaked updated to 1.4.7."), ["Tweaked updated to 1.4.7."])
+        self.assertEqual(self.serve_once("apply", q2u.UpdateError("nothing was changed")),
+                         ["Tweaked update stopped: nothing was changed"])
+        self.assertEqual(len(self.serve_once("apply", RuntimeError("boom"))), 1)
+
+    def test_a_check_alone_sends_nothing_to_the_phone(self):
+        self.assertEqual(self.serve_once("check", None), [])
+
     def test_the_service_writes_every_line_to_the_journal_at_once(self):
         unit = (MOD / "files" / "q2-update.service").read_text(encoding="utf-8")
         self.assertIn("\nEnvironment=PYTHONUNBUFFERED=1\n", unit.split("[Service]", 1)[1])

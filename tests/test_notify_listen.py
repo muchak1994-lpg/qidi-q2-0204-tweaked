@@ -56,6 +56,9 @@ elif "gcode/script" in url:
         open(os.environ["FAKE_STATE"], "w").write("cancelled" if script.endswith("cancel") else "printing")
     if script.startswith("TWEAKED_ALARM_TAP") and os.environ.get("FAKE_TAP") == "missing":
         sys.exit(7)
+elif "heater_bed" in url:
+    heat = float(os.environ.get("FAKE_HEAT", "0"))
+    print(json.dumps({"result": {"status": {"extruder": {"target": 0.0}, "heater_bed": {"target": heat}}}}))
 elif "TWEAKED_NOTIFY" in url:
     print(json.dumps({"result": {"status": {"gcode_macro _TWEAKED_NOTIFY": {"ai_pause": int(os.environ.get("FAKE_AI_PAUSE", "0"))}}}}))
 elif "save_variables" in url:
@@ -145,6 +148,38 @@ class ListenTests(unittest.TestCase):
 
     def test_resume_twice_second_is_noop(self):
         self.assertEqual(self.posts(self.listen(["resume", "resume"], state="paused")), ["resume"])
+
+    @staticmethod
+    def scripts(calls):
+        return [c["script"] for c in calls if "script" in c]
+
+    def test_install_button_of_the_update_message_asks_for_the_update(self):
+        calls = self.listen(["update install"], state="standby")
+        self.assertEqual(self.scripts(calls), ["TWEAKED_UPDATE CONFIRM=YES"])
+        self.assertEqual([c for c in calls if "send" in c], [])  # the updater reports how it ended, not the listener
+
+    def test_install_button_does_nothing_while_a_heater_is_on(self):
+        self.extra_env = {"FAKE_HEAT": "60"}
+        calls = self.listen(["update install"], state="standby")
+        self.assertEqual(self.scripts(calls), [])
+        self.assertIn("busy", " ".join(" ".join(c["send"]) for c in calls if "send" in c))
+
+    def test_install_button_does_nothing_during_a_print(self):
+        for state in ("printing", "paused"):
+            calls = self.listen(["update install"], state=state)
+            self.assertEqual(self.scripts(calls), [], state)
+            self.assertIn("busy", " ".join(" ".join(c["send"]) for c in calls if "send" in c))
+            self.log.unlink()
+            (self.dir / "log.jsonl.conn").unlink()
+
+    def test_not_now_button_closes_the_window_and_nothing_else(self):
+        calls = self.listen(["update later"], state="standby")
+        self.assertEqual(self.scripts(calls), ["TWEAKED_UPDATE_LATER"])
+        self.assertEqual(self.posts(calls), [])
+
+    def test_other_update_lines_are_ignored(self):
+        calls = self.listen(["update", "update now", "update install now", "update install;x"], state="standby")
+        self.assertEqual(self.scripts(calls), [])
 
     def test_unknown_and_malformed_lines_ignored(self):
         calls = self.listen(["", "reboot", "RESUME", "resume now", "resume;reboot", '{"title":"x"}', "cancel all",

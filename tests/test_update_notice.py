@@ -142,16 +142,17 @@ class VersionTest(Case):
 
     def test_message_is_the_owners_text(self):
         self.assertEqual(self.m.message((1, 4, 0), (1, 3, 1)),
-                         "New TWEAKED version 1.4.0 (currently 1.3.1). Download and install with the help of a computer.")
+                         "New TWEAKED version 1.4.0 is ready. Attention: installation requires a computer.")
 
 
 class AnnounceTest(Case):
     def test_newer_release_is_announced_to_screen_and_phone(self):
         n = self.notice()
         self.assertEqual(self.due(n), "announced")
-        self.assertEqual(len(self.fake.scripts), 3)
+        # the red line, the console line, the phone message and the window without buttons
+        self.assertEqual(len([x for x in self.fake.scripts if not x.startswith("RESPOND TYPE=command")]), 3)
         self.assertIn("RESPOND TYPE=error", self.fake.scripts[0])  # makes the window on the printer screen
-        self.assertIn("New TWEAKED version 1.4.0 (currently 1.3.1)", self.fake.scripts[0])
+        self.assertIn("New TWEAKED version 1.4.0 is ready. Attention: installation requires a computer.", self.fake.scripts[0])
         # the console gets a plain line: red there is for errors only, and an update is none
         self.assertTrue(self.fake.scripts[1].startswith('RESPOND MSG="Tweaked update: version 1.4.0 is ready'))
         self.assertNotIn("TYPE=", self.fake.scripts[1])
@@ -162,7 +163,8 @@ class AnnounceTest(Case):
     def test_no_phone_message_without_the_phone_module(self):
         self.fake.objects = ["print_stats"]
         self.assertEqual(self.due(self.notice()), "announced")
-        self.assertEqual(len(self.fake.scripts), 2)  # the red line for the screen and the plain line for the console
+        # the red line for the screen and the plain line for the console (plus the window)
+        self.assertEqual(len([x for x in self.fake.scripts if not x.startswith("RESPOND TYPE=command")]), 2)
 
     def test_once_per_version_even_after_a_restart_of_the_service(self):
         self.assertEqual(self.due(self.notice()), "announced")
@@ -206,6 +208,28 @@ class FromFluiddTest(Case):
     def window(self):
         return [s for s in self.fake.scripts if s.startswith("RESPOND TYPE=command")]
 
+    def assert_plain_window(self):
+        window = " ".join(self.window())
+        self.assertIn("installation requires a computer", window)
+        for word in ("prompt_button", "prompt_footer_button", "Install"):
+            self.assertNotIn(word, window)
+
+    def test_the_phone_message_has_the_same_two_buttons_only_when_it_can_be_installed(self):
+        self.fake.objects = self.fake.objects + ["gcode_macro _TWEAKED_NOTIFY"]
+        self.due(self.notice())
+        phone = [s for s in self.fake.scripts if "q2_notify" in s]
+        self.assertEqual(len(phone), 1)
+        fields = phone[0].split("--tsv '", 1)[1].rsplit("'", 1)[0].split("	")
+        self.assertEqual(fields[6:8], ["Install=update install", "Not now=update later"])
+        self.assertEqual(len(fields), 9)
+
+    def test_a_phone_message_for_the_computer_has_no_button(self):
+        self.fake.objects = ["print_stats", "gcode_macro _TWEAKED_NOTIFY"]  # no updater: for the computer
+        self.due(self.notice())
+        phone = [s for s in self.fake.scripts if "q2_notify" in s]
+        self.assertNotIn("update install", phone[0])
+        self.assertNotIn("Not now", phone[0])
+
     def test_the_message_and_a_window_with_install_and_not_now(self):
         self.assertEqual(self.due(self.notice()), "announced")
         self.assertIn("Open Fluidd and press Install in the window", self.fake.scripts[0])
@@ -227,24 +251,24 @@ class FromFluiddTest(Case):
         # the same window, plus one sentence that says what closing it means
         self.assertEqual([w for w in self.window() if "If you close this window" not in w], offered)
 
-    def test_a_release_without_a_bundle_still_asks_for_the_computer(self):
+    def test_a_release_without_a_bundle_is_for_the_computer(self):
         self.fake.release["assets"] = self.fake.release["assets"][:2]
         self.assertEqual(self.due(self.notice()), "announced")
-        self.assertIn("with the help of a computer", self.fake.scripts[0])
-        self.assertEqual(self.window(), [])
+        self.assertIn("installation requires a computer", self.fake.scripts[0])
+        self.assert_plain_window()
 
     def test_files_under_the_names_up_to_1_4_6_ask_for_the_computer_too(self):
         for asset in self.fake.release["assets"]:
             asset["name"] = asset["name"].replace("q2-update2-", "q2-update-")
         self.assertEqual(self.due(self.notice()), "announced")
-        self.assertIn("with the help of a computer", self.fake.scripts[0])
-        self.assertEqual(self.window(), [])
+        self.assertIn("installation requires a computer", self.fake.scripts[0])
+        self.assert_plain_window()
 
-    def test_without_the_update_module_there_is_no_window(self):
+    def test_without_the_update_module_it_is_for_the_computer(self):
         self.fake.objects = ["print_stats"]
         self.assertEqual(self.due(self.notice()), "announced")
-        self.assertIn("with the help of a computer", self.fake.scripts[0])
-        self.assertEqual(self.window(), [])
+        self.assertIn("installation requires a computer", self.fake.scripts[0])
+        self.assert_plain_window()
 
 
 IDENTIFY = ("2026-12-02 10:29:31,061 [websockets.py:_handle_identify()] - Websocket 548081705552 Client Identified - "
@@ -272,7 +296,7 @@ class ForComputerTest(Case):
 
     def test_the_owners_words_on_the_screen_the_console_and_the_phone(self):
         self.assertEqual(self.due(self.notice()), "announced")
-        self.assertEqual(self.m.message((1, 4, 0), (1, 3, 1), pc_only=True), self.TEXT)
+        self.assertEqual(self.m.message((1, 4, 0), (1, 3, 1)), self.TEXT)
         self.assertIn(self.TEXT, self.fake.scripts[0])
         self.assertIn("RESPOND TYPE=error", self.fake.scripts[0])
         self.assertIn("version 1.4.0 is ready. Attention: installation requires a computer.", self.fake.scripts[1])
@@ -324,10 +348,10 @@ class ForComputerTest(Case):
                 self.assertEqual(self.due(n), "announced", (status, body))
             self.assertIn("press Install in the window", self.fake.scripts[0], (status, body))
 
-    def test_without_a_bundle_it_asks_for_the_computer_as_before(self):
+    def test_without_a_bundle_it_is_the_same_text(self):
         self.fake.release["assets"] = self.fake.release["assets"][:2]
         self.assertEqual(self.due(self.notice()), "announced")
-        self.assertIn("with the help of a computer", self.fake.scripts[0])
+        self.assertIn("installation requires a computer", self.fake.scripts[0])
 
     def test_no_semicolon_quote_or_hash_in_any_line(self):
         self.assertEqual(self.due(self.notice()), "announced")
@@ -339,7 +363,7 @@ class ForComputerTest(Case):
                 self.assertNotIn(bad, body, s)
 
     def test_the_second_round_says_the_same_and_adds_last_reminder(self):
-        self.assertEqual(self.m.message((1, 4, 0), (1, 3, 1), pc_only=True, last=True), self.TEXT + " Last reminder.")
+        self.assertEqual(self.m.message((1, 4, 0), (1, 3, 1), last=True), self.TEXT + " Last reminder.")
 
     def test_the_window_on_a_visit_is_the_same_plain_one(self):
         log = self.dir / "moonraker.log"
@@ -491,11 +515,14 @@ class WindowOnOpenTest(Case):
         self.visit(5)
         self.assertEqual(self.watch(100), "shown")
 
-    def test_without_the_updater_there_is_no_window(self):
+    def test_without_the_updater_the_window_has_no_buttons(self):
         self.fake.objects = ["print_stats"]
         self.visit()
-        self.assertEqual(self.watch(), "no-updater")
-        self.assertEqual(self.windows(), [])
+        self.assertEqual(self.watch(), "shown")
+        text = " ".join(self.fake.scripts)
+        self.assertIn("installation requires a computer", text)
+        for word in ("prompt_button", "prompt_footer_button", "Install"):
+            self.assertNotIn(word, text)
 
     def test_only_web_clients_count(self):
         self.visit(line=IDENTIFY.replace("Type: web", "Type: bot"))
@@ -577,7 +604,7 @@ class RoundsTest(Case):
         self.assertEqual(self.later(3600), "announced")
         self.assertNotIn("Last reminder", " ".join(self.fake.scripts))
         self.assertEqual(self.later(24 * 3600), "announced")
-        self.assertIn("Last reminder", self.fake.scripts[-3] + self.fake.scripts[-2])
+        self.assertIn("Last reminder", " ".join(self.fake.scripts))
 
     def test_installed_in_between_means_no_second_round(self):
         self.assertEqual(self.due(self.n), "announced")

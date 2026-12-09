@@ -4,8 +4,9 @@
 """update-notice: every 12 hours asks GitHub for the latest release of this project and, when it is newer than the version
 installed on the printer, announces it twice at most (at once and about a day later): the window on the printer screen, a
 plain line in the Fluidd console and, when phone-notifications is installed, a phone message. It never downloads or
-installs anything. With the self-update module and a release that carries an update bundle, Fluidd also gets a window with
-an Install button (which runs the update module's own command, after the owner's click), twice at most per release.
+installs anything. Fluidd also gets a window, twice at most per release: with an Install button (which runs the update module's own
+command, after the owner's click) when this release can be installed from Fluidd, without any button and with
+"installation requires a computer" when it cannot.
 
 When it starts it also turns Fluidd console filters left by an earlier release of this project into today's (the update
 from Fluidd cannot do that itself); see Notice.tidy_console.
@@ -62,39 +63,35 @@ def text_of(version):
     return ".".join(str(x) for x in version)
 
 
-def message(latest, current, can_update=False, last=False, pc_only=False):
+def message(latest, current, can_update=False, last=False):
     """The text of the window on the printer screen and of the phone message (a Fluidd console filter hides the red
     console copy of it: see console_line). No semicolon, quote or hash: QIDI's Klipper cuts a G-code line there.
-    pc_only: the release (or one the printer skipped) can only be installed from the computer: the owner's own words."""
-    if pc_only:
-        text = "New TWEAKED version %s is ready. Attention: installation requires a computer." % text_of(latest)
-    elif can_update:  # the self-update module is installed and the release carries an update bundle
+    Two variants only: it can be installed from Fluidd (can_update), or it needs the computer, whatever the reason."""
+    if can_update:  # the update module is here, the release carries an update bundle and is not marked for the computer
         text = ("New TWEAKED version %s (currently %s). Open Fluidd and press Install in the window, or run "
                 "TWEAKED_UPDATE_CHECK." % (text_of(latest), text_of(current)))
     else:
-        text = ("New TWEAKED version %s (currently %s). Download and install with the help of a computer."
-                % (text_of(latest), text_of(current)))
+        text = "New TWEAKED version %s is ready. Attention: installation requires a computer." % text_of(latest)
     return text + (" Last reminder." if last else "")
 
 
-def console_line(latest, current, can_update=False, last=False, pc_only=False):
+def console_line(latest, current, can_update=False, last=False):
     """The line for Fluidd's console: a plain one. Red there is for errors, and an update is not one. It must not
     contain the words of the red copy ('New TWEAKED version'), which the console filter hides."""
-    if pc_only:
-        return "Tweaked update: version %s is ready. Attention: installation requires a computer.%s" % (
-            text_of(latest), " Last reminder." if last else "")
-    how = ("Open Fluidd and press Install in the window, or run TWEAKED_UPDATE_CHECK." if can_update
-           else "Download and install with the help of a computer.")
-    return "Tweaked update: version %s is ready (currently %s). %s%s" % (
-        text_of(latest), text_of(current), how, " Last reminder." if last else "")
+    if can_update:
+        text = ("Tweaked update: version %s is ready (currently %s). Open Fluidd and press Install in the window, or run "
+                "TWEAKED_UPDATE_CHECK." % (text_of(latest), text_of(current)))
+    else:
+        text = "Tweaked update: version %s is ready. Attention: installation requires a computer." % text_of(latest)
+    return text + (" Last reminder." if last else "")
 
 
-def window(latest, current, shown=None, pc_only=False):
+def window(latest, current, shown=None, can_update=True):
     """The question in Fluidd's window with two buttons: the same one the updater opens (q2_update.offer).
     shown = how many windows this release has had already (0 = this is the first): the text then says what happens
     when it is closed. No semicolon, quote or hash in any line: QIDI's Klipper cuts a G-code line there.
-    pc_only: the same window with the owner's sentence and no button at all (Fluidd's own close does the rest)."""
-    if pc_only:
+    Without can_update: the same window with the owner's sentence and no button at all (Fluidd's own X closes it)."""
+    if not can_update:
         return ['action:prompt_begin Tweaked update',
                 'action:prompt_text New version %s is ready. Attention: installation requires a computer.'
                 % text_of(latest),
@@ -224,29 +221,30 @@ class Notice:
     def announce(self, latest, current):
         offer = self._offer()
         last = bool(offer and offer["version"] == latest and offer["rounds"] >= 1)  # this is the second round
-        pc_only = self.bundle and self.pc_only
-        can_update = self.bundle and not pc_only and self.has_object("gcode_macro TWEAKED_UPDATE")
-        text = message(latest, current, can_update, last, pc_only)
+        can_update = self._can_update(self.bundle, self.pc_only)
+        text = message(latest, current, can_update, last)
         # the red 'error' line is what makes the window on the printer screen (the console filter hides its copy there)
         _post_script(self.moonraker, 'RESPOND TYPE=error MSG="%s"' % text)  # raises: nothing is marked as done
         try:
-            _post_script(self.moonraker, 'RESPOND MSG="%s"' % console_line(latest, current, can_update, last, pc_only))
+            _post_script(self.moonraker, 'RESPOND MSG="%s"' % console_line(latest, current, can_update, last))
         except Exception:
             pass  # the screen and the phone are the news; the console line is a bonus
         try:
             if self.has_phone_module():
                 t = "\t"
-                _post_script(self.moonraker, "RUN_SHELL_COMMAND CMD=q2_notify PARAMS=\"--tsv 'New Tweaked version%s%s%s3%s'\""
-                             % (t, text, t, t * 6))
+                # when it can be installed, the window's two buttons: phone-notifications' listener acts on their words
+                buttons = ["Install=update install", "Not now=update later"] if can_update else ["", ""]
+                fields = ["New Tweaked version", text, "3", "", "", ""] + buttons + [""]
+                _post_script(self.moonraker, "RUN_SHELL_COMMAND CMD=q2_notify PARAMS=\"--tsv '%s'\"" % t.join(fields))
         except Exception:
             pass  # the phone message is a bonus; the screen already got the news
         if offer is None or offer["version"] != latest:
             offer = None
         shown = offer["shown"] if offer else None
         windows = 0
-        if (can_update or pc_only) and (shown is None or shown < MAX_SHOWS):
+        if shown is None or shown < MAX_SHOWS:
             try:
-                self._open_window(latest, current, shown, pc_only)
+                self._open_window(latest, current, shown, can_update)
                 windows = 1
             except Exception:
                 pass  # the console line says what to do
@@ -256,8 +254,12 @@ class Notice:
             self._save_offer(dict(offer, rounds=offer["rounds"] + 1, round_at=now, shown=offer["shown"] + windows,
                                   last=now if windows else offer["last"]))
 
-    def _open_window(self, latest, current, shown, pc_only=False):
-        for line in window(latest, current, shown, pc_only):
+    def _can_update(self, bundle, pc_only):
+        """Can this release be installed from Fluidd here? If not, for whatever reason, it needs the computer."""
+        return bool(bundle and not pc_only and self.has_object("gcode_macro TWEAKED_UPDATE"))
+
+    def _open_window(self, latest, current, shown, can_update):
+        for line in window(latest, current, shown, can_update):
             _post_script(self.moonraker, 'RESPOND TYPE=command MSG="%s"' % line)
 
     # --- the window when somebody opens Fluidd --------------------------------------------------------------------
@@ -340,7 +342,7 @@ class Notice:
             return "off"
         offer = self._offer()
         installed = self.installed()
-        if (offer is None or installed is None or offer["version"] <= installed or not offer["bundle"]
+        if (offer is None or installed is None or offer["version"] <= installed
                 or offer["rounds"] < 1):  # not announced yet (a print was running): the announcement comes first
             self._visits()
             self.show_at = None
@@ -354,15 +356,13 @@ class Notice:
                 return "gap"
             if self.busy():
                 return "busy"
-            if not offer["pc"] and not self.has_object("gcode_macro TWEAKED_UPDATE"):
-                return "no-updater"  # (the window for the computer has no button: it needs no updater)
             self.show_at = now + SETTLE
             return "settling"
         if now < self.show_at:
             return "settling"
         self.show_at = None
         try:
-            self._open_window(offer["version"], installed, offer["shown"], offer["pc"])
+            self._open_window(offer["version"], installed, offer["shown"], self._can_update(offer["bundle"], offer["pc"]))
             self._save_offer(dict(offer, shown=offer["shown"] + 1, last=self.wall()))
         except Exception:
             return "show-failed"

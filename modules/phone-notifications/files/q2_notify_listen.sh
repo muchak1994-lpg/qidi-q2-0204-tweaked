@@ -9,6 +9,8 @@
 #   video <name>      send the timelapse of that print (q2_notify_video.sh runs in the background)
 #   photo             send the camera picture now, in any state: a dark chamber is lit for it
 #   photo drying      the same, asked for from a drying message
+#   update install    the "Install" button of the new-version message: TWEAKED_UPDATE CONFIRM=YES, not during a print
+#   update later      its "Not now" button: closes the update window in Fluidd, nothing else
 # resume/cancel go to Moonraker on this printer (127.0.0.1); the state is read first, so a command delivered twice (the
 # listener reconnects) does nothing the second time.
 # While the window of an AI alarm (foreign object, spaghetti) is on the printer's screen, Resume/Cancel press ITS button
@@ -192,6 +194,16 @@ take_photo() {
     [ -n "$pic" ] && rm -f "$pic"
 }
 
+gcode() {           # one command, its spaces and = already escaped
+    $CURL -s --max-time 10 -X POST "$MOONRAKER/printer/gcode/script?script=$1" >/dev/null 2>&1
+}
+
+heating() {         # true when a heater has a target, or Moonraker does not say
+    out=$($CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?extruder=target&heater_bed=target" 2>/dev/null)
+    [ -n "$out" ] || return 0
+    printf '%s' "$out" | grep -qE '"target": *[1-9]'
+}
+
 shoot() {           # in the background; a second tap while a picture is being taken is not needed
     mkdir "$LOCK" 2>/dev/null || return 0
     take_photo "$1" "$2" >/dev/null 2>&1 &
@@ -216,6 +228,21 @@ handle() {
             ;;
         "photo drying")
             shoot "Filament drying" "photo drying"
+            ;;
+        "update install")    # the updater itself sends how it ended
+            case "$(print_state)" in
+                standby|complete|cancelled) busy=0; heating && busy=1 ;;
+                *) busy=1 ;;
+            esac
+            if [ "$busy" = "1" ]; then
+                $SEND "Tweaked update" "Not installed: the printer is busy. Try again when it is idle." --prio 3 >/dev/null 2>&1
+            else
+                gcode "TWEAKED_UPDATE%20CONFIRM%3DYES" \
+                    || $SEND "Tweaked update" "Not installed: the printer did not answer." --prio 3 >/dev/null 2>&1
+            fi
+            ;;
+        "update later")
+            gcode "TWEAKED_UPDATE_LATER"
             ;;
         "video "*)
             name=${line#video }

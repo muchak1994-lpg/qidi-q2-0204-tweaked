@@ -31,6 +31,7 @@ import os
 import posixpath
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -50,6 +51,7 @@ RELEASE_URL = "https://api.github.com/repos/muchak1994-lpg/qidi-q2-0204-tweaked/
 DOWNLOAD_PREFIX = "https://github.com/muchak1994-lpg/qidi-q2-0204-tweaked/releases/download/"
 LIB = "/usr/local/lib/q2-update"
 STATE = "/var/lib/q2-update"
+PHONE_SEND = "/home/qidi/q2-notify/q2_notify_send.sh"  # phone-notifications' sender
 MOONRAKER = "http://127.0.0.1:7125"
 USER_AGENT = "q2-update"
 SELF = "self-update"
@@ -230,13 +232,16 @@ class Updater:
             raise UpdateError("the manifest names an odd zip size")
 
     def check(self):
-        """(new version, installed version) when a newer, signed release is published; otherwise None."""
+        """(new version, installed version) when a newer, signed release is published; otherwise None.
+        self.for_computer: that release, or one the printer skipped, can only be installed with the computer."""
+        self.for_computer = False
         have = self._have()
         self._need_key()
         found = self.release()
         if found is None or found[0] <= have:
             return None
         manifest, _ = self.signed(*found)
+        self.for_computer = any(parse_version(v) > have for v in (manifest.get("needs_pc") or {}))
         return manifest["version"], have
 
     # --- before anything changes ---------------------------------------------------------------------------------
@@ -927,8 +932,16 @@ def say(text):
         respond('RESPOND MSG="%s"' % line)
 
 
-def offer(latest, current, respond=respond):
-    """The question in Fluidd's window with two buttons (Klipper's 'prompt' commands)."""
+def offer(latest, current, respond=respond, for_computer=False):
+    """The question in Fluidd's window with two buttons (Klipper's 'prompt' commands). A release for the computer gets
+    the same window with one sentence and no button (as update-notice shows it)."""
+    if for_computer:
+        for line in ('RESPOND TYPE=command MSG="action:prompt_begin Tweaked update"',
+                     'RESPOND TYPE=command MSG="action:prompt_text New version %s is ready. Attention: installation '
+                     'requires a computer."' % clean(latest),
+                     'RESPOND TYPE=command MSG="action:prompt_show"'):
+            respond(line)
+        return
     have = version_text(current) if isinstance(current, tuple) else clean(current)
     for line in ('RESPOND TYPE=command MSG="action:prompt_begin Tweaked update"',
                  'RESPOND TYPE=command MSG="action:prompt_text New version %s is ready (you have %s). '
@@ -945,7 +958,17 @@ def on_printer(state, lib, say):
     return Updater(local_printer.LocalPrinter(), public, say=say, state=state, lib=lib)
 
 
-def serve(state=STATE, lib=LIB, make=None, say=say):
+def tell_phone(text, script=PHONE_SEND):
+    """How an install ended, on the phone too (module phone-notifications, when it is there). Never raises."""
+    try:
+        if os.path.isfile(script):
+            subprocess.run(["sh", script, "Tweaked update", text, "--prio", "3"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=30)
+    except Exception:
+        pass
+
+
+def serve(state=STATE, lib=LIB, make=None, say=say, phone=tell_phone):
     """Handle the request files: 'check' looks for a release and offers it, 'apply' installs it (finishing an earlier
     one first), 'resume' (from the start of the printer) finishes or undoes an unfinished one."""
     request = Path(state) / "request"
@@ -961,13 +984,19 @@ def serve(state=STATE, lib=LIB, make=None, say=say):
             pass
     if not {"apply", "check", "resume"} & set(names):
         return 0
+    def report(text):  # the end of an install: the console and the phone
+        say(text)
+        phone(text)
+
+    installing = "apply" in names or "resume" in names
     try:
         updater = make() if make else on_printer(state, lib, say)
         if "apply" in names:
-            say(updater.run_update())
+            report(updater.run_update())
             return 0
         if "resume" in names and updater.pending_file.is_file():
-            say(updater.resume())
+            report(updater.resume())
+        installing = False  # what follows is only a look
         if "check" in names:
             found = updater.check()
             if updater.pending_file.is_file():
@@ -976,15 +1005,19 @@ def serve(state=STATE, lib=LIB, make=None, say=say):
                 say("Tweaked is up to date.")
             else:
                 latest, current = found
-                say("Tweaked update: version %s is ready (installed: %s). A window in Fluidd asks to install it."
-                    % (latest, version_text(current)))
-                offer(*found)
+                if getattr(updater, "for_computer", False):
+                    say("Tweaked update: version %s is ready. Attention: installation requires a computer." % clean(latest))
+                    offer(*found, for_computer=True)
+                else:
+                    say("Tweaked update: version %s is ready (installed: %s). A window in Fluidd asks to install it."
+                        % (latest, version_text(current)))
+                    offer(*found)
     except UpdateError as exc:
-        say("Tweaked update stopped: %s" % exc)
+        (report if installing else say)("Tweaked update stopped: %s" % exc)
         return 1
     except Exception as exc:
         traceback.print_exc()
-        say("Tweaked update stopped by an unexpected error: %s" % first_line(exc))
+        (report if installing else say)("Tweaked update stopped by an unexpected error: %s" % first_line(exc))
         return 1
     return 0
 
