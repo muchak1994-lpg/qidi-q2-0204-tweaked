@@ -62,10 +62,13 @@ def text_of(version):
     return ".".join(str(x) for x in version)
 
 
-def message(latest, current, can_update=False, last=False):
+def message(latest, current, can_update=False, last=False, pc_only=False):
     """The text of the window on the printer screen and of the phone message (a Fluidd console filter hides the red
-    console copy of it: see console_line). No semicolon, quote or hash: QIDI's Klipper cuts a G-code line there."""
-    if can_update:  # the self-update module is installed and the release carries an update bundle
+    console copy of it: see console_line). No semicolon, quote or hash: QIDI's Klipper cuts a G-code line there.
+    pc_only: the release (or one the printer skipped) can only be installed from the computer: the owner's own words."""
+    if pc_only:
+        text = "New TWEAKED version %s is ready. Attention: installation requires a computer." % text_of(latest)
+    elif can_update:  # the self-update module is installed and the release carries an update bundle
         text = ("New TWEAKED version %s (currently %s). Open Fluidd and press Install in the window, or run "
                 "TWEAKED_UPDATE_CHECK." % (text_of(latest), text_of(current)))
     else:
@@ -74,19 +77,28 @@ def message(latest, current, can_update=False, last=False):
     return text + (" Last reminder." if last else "")
 
 
-def console_line(latest, current, can_update=False, last=False):
+def console_line(latest, current, can_update=False, last=False, pc_only=False):
     """The line for Fluidd's console: a plain one. Red there is for errors, and an update is not one. It must not
     contain the words of the red copy ('New TWEAKED version'), which the console filter hides."""
+    if pc_only:
+        return "Tweaked update: version %s is ready. Attention: installation requires a computer.%s" % (
+            text_of(latest), " Last reminder." if last else "")
     how = ("Open Fluidd and press Install in the window, or run TWEAKED_UPDATE_CHECK." if can_update
            else "Download and install with the help of a computer.")
     return "Tweaked update: version %s is ready (currently %s). %s%s" % (
         text_of(latest), text_of(current), how, " Last reminder." if last else "")
 
 
-def window(latest, current, shown=None):
+def window(latest, current, shown=None, pc_only=False):
     """The question in Fluidd's window with two buttons: the same one the updater opens (q2_update.offer).
     shown = how many windows this release has had already (0 = this is the first): the text then says what happens
-    when it is closed. No semicolon, quote or hash in any line: QIDI's Klipper cuts a G-code line there."""
+    when it is closed. No semicolon, quote or hash in any line: QIDI's Klipper cuts a G-code line there.
+    pc_only: the same window with the owner's sentence and no button at all (Fluidd's own close does the rest)."""
+    if pc_only:
+        return ['action:prompt_begin Tweaked update',
+                'action:prompt_text New version %s is ready. Attention: installation requires a computer.'
+                % text_of(latest),
+                'action:prompt_show']
     lines = ['action:prompt_begin Tweaked update',
              'action:prompt_text New version %s is ready (you have %s). Install it now? The printer must be idle.'
              % (text_of(latest), text_of(current))]
@@ -134,6 +146,7 @@ class Notice:
         self.next_busy = 0
         self.pending = None
         self.bundle = False
+        self.pc_only = False  # the release (or one the printer skipped) can only be installed from the computer
         self.log_path = Path(moonraker_log)
         self.wall = wall
         self.show_at = None
@@ -153,6 +166,7 @@ class Notice:
         """The newest published release as a tuple, or None (drafts, pre-releases and odd tags do not count);
         raises when GitHub cannot be reached. self.bundle: it carries the files the update from Fluidd needs."""
         self.bundle = False
+        self.pc_only = False
         try:
             data = _get_json(self.release_url, 10)
         except urllib.error.HTTPError as exc:
@@ -166,7 +180,25 @@ class Notice:
             names = {"q2-update2-%s.%s" % (text_of(found), end) for end in ("manifest.json", "manifest.json.sig", "zip")}
             assets = data.get("assets") if isinstance(data.get("assets"), list) else []
             self.bundle = names <= {a.get("name") for a in assets if isinstance(a, dict)}
+            if self.bundle:
+                self.pc_only = self._needs_pc(assets, found)
         return found
+
+    def _needs_pc(self, assets, found):
+        """Does the release's manifest list a release newer than the one installed (the release itself or one the
+        printer skipped) as one only the computer can install? Only this one yes/no is read: it decides which words
+        and buttons the window gets (a wrong answer can hide Install, never install anything), and the updater
+        itself checks the signed manifest again before it changes a file. Anything unreadable: no (as before)."""
+        have = self.installed()
+        name = "q2-update2-%s.manifest.json" % text_of(found)
+        try:
+            url = next(a["browser_download_url"] for a in assets if isinstance(a, dict) and a.get("name") == name)
+            listed = _get_json(url, 10).get("needs_pc")
+            if have is None or not isinstance(listed, dict):
+                return False
+            return any((parse_version(v) or (0, 0, 0)) > have for v in listed)
+        except Exception:
+            return False
 
     def is_quiet(self):
         hour = local_hour()
@@ -192,12 +224,13 @@ class Notice:
     def announce(self, latest, current):
         offer = self._offer()
         last = bool(offer and offer["version"] == latest and offer["rounds"] >= 1)  # this is the second round
-        can_update = self.bundle and self.has_object("gcode_macro TWEAKED_UPDATE")
-        text = message(latest, current, can_update, last)
+        pc_only = self.bundle and self.pc_only
+        can_update = self.bundle and not pc_only and self.has_object("gcode_macro TWEAKED_UPDATE")
+        text = message(latest, current, can_update, last, pc_only)
         # the red 'error' line is what makes the window on the printer screen (the console filter hides its copy there)
         _post_script(self.moonraker, 'RESPOND TYPE=error MSG="%s"' % text)  # raises: nothing is marked as done
         try:
-            _post_script(self.moonraker, 'RESPOND MSG="%s"' % console_line(latest, current, can_update, last))
+            _post_script(self.moonraker, 'RESPOND MSG="%s"' % console_line(latest, current, can_update, last, pc_only))
         except Exception:
             pass  # the screen and the phone are the news; the console line is a bonus
         try:
@@ -211,9 +244,9 @@ class Notice:
             offer = None
         shown = offer["shown"] if offer else None
         windows = 0
-        if can_update and (shown is None or shown < MAX_SHOWS):
+        if (can_update or pc_only) and (shown is None or shown < MAX_SHOWS):
             try:
-                self._open_window(latest, current, shown)
+                self._open_window(latest, current, shown, pc_only)
                 windows = 1
             except Exception:
                 pass  # the console line says what to do
@@ -223,8 +256,8 @@ class Notice:
             self._save_offer(dict(offer, rounds=offer["rounds"] + 1, round_at=now, shown=offer["shown"] + windows,
                                   last=now if windows else offer["last"]))
 
-    def _open_window(self, latest, current, shown):
-        for line in window(latest, current, shown):
+    def _open_window(self, latest, current, shown, pc_only=False):
+        for line in window(latest, current, shown, pc_only):
             _post_script(self.moonraker, 'RESPOND TYPE=command MSG="%s"' % line)
 
     # --- the window when somebody opens Fluidd --------------------------------------------------------------------
@@ -242,13 +275,14 @@ class Notice:
                 rounds = 1 if self._read("announced") == text_of(version) else 0
             return {"version": version, "shown": int(data["shown"]), "last": float(data["last"]),
                     "rounds": int(rounds), "round_at": float(data.get("round_at") or self.wall()),
-                    "bundle": bool(data.get("bundle", True))}
+                    "bundle": bool(data.get("bundle", True)), "pc": bool(data.get("pc", False))}
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
     def _save_offer(self, offer):
         body = json.dumps({"version": text_of(offer["version"]), "bundle": offer["bundle"], "shown": offer["shown"],
-                           "last": offer["last"], "rounds": offer["rounds"], "round_at": offer["round_at"]})
+                           "last": offer["last"], "rounds": offer["rounds"], "round_at": offer["round_at"],
+                           "pc": offer["pc"]})
         tmp = self.dir / "offer.json.tmp"
         tmp.write_text(body + "\n", encoding="utf-8")
         tmp.replace(self.dir / "offer.json")
@@ -261,9 +295,10 @@ class Notice:
             if old is None or old["version"] != found:
                 done = self._read("announced") == text_of(found)  # announced by the older version of this program
                 self._save_offer({"version": found, "bundle": self.bundle, "shown": 0, "last": 0.0,
-                                  "rounds": 1 if done else 0, "round_at": self.wall() if done else 0.0})
-            elif old["bundle"] != self.bundle:
-                self._save_offer(dict(old, bundle=self.bundle))
+                                  "rounds": 1 if done else 0, "round_at": self.wall() if done else 0.0,
+                                  "pc": self.pc_only})
+            elif old["bundle"] != self.bundle or old["pc"] != self.pc_only:
+                self._save_offer(dict(old, bundle=self.bundle, pc=self.pc_only))
         elif old is not None:
             try:
                 (self.dir / "offer.json").unlink()
@@ -319,15 +354,15 @@ class Notice:
                 return "gap"
             if self.busy():
                 return "busy"
-            if not self.has_object("gcode_macro TWEAKED_UPDATE"):
-                return "no-updater"
+            if not offer["pc"] and not self.has_object("gcode_macro TWEAKED_UPDATE"):
+                return "no-updater"  # (the window for the computer has no button: it needs no updater)
             self.show_at = now + SETTLE
             return "settling"
         if now < self.show_at:
             return "settling"
         self.show_at = None
         try:
-            self._open_window(offer["version"], installed, offer["shown"])
+            self._open_window(offer["version"], installed, offer["shown"], offer["pc"])
             self._save_offer(dict(offer, shown=offer["shown"] + 1, last=self.wall()))
         except Exception:
             return "show-failed"

@@ -35,6 +35,8 @@ class Fake:
     def __init__(self):
         self.release = {"tag_name": "v1.4.0", "draft": False, "prerelease": False}
         self.release_status = 200
+        self.manifest = {"needs_pc": {}}  # what the release's signed manifest says (the notice reads only "needs_pc")
+        self.manifest_status = 200
         self.print_state = "standby"
         self.objects = ["print_stats", "gcode_macro _TWEAKED_NOTIFY"]
         self.scripts = []
@@ -61,6 +63,8 @@ class Fake:
                 fake.hits.append(("GET", self.path, self.headers.get("User-Agent", "")))
                 if self.path.startswith("/release"):
                     return self._send(fake.release_status, fake.release)
+                if self.path.startswith("/asset/"):  # a file of the release: the manifest
+                    return self._send(fake.manifest_status, fake.manifest)
                 if self.path.startswith("/printer/objects/list"):
                     return self._send(200, {"result": {"objects": fake.objects}})
                 if self.path.startswith("/printer/objects/query"):
@@ -247,6 +251,112 @@ IDENTIFY = ("2026-12-02 10:29:31,061 [websockets.py:_handle_identify()] - Websoc
             "Name: QIDI Tech, Version: 1.30.5-ab46ef6, Type: web\n")
 OPENED = ("2026-12-02 10:29:30,996 [websockets.py:open()] - Websocket Opened: ID: 548081705552, Proxied: True, "
           "User Agent: Mozilla/5.0, Host Name: 100.73.132.37\n")
+
+
+class ForComputerTest(Case):
+    """A release marked "needs the computer" (needs_pc in its manifest, for it or for one the printer skipped): the
+    owner's words, no Install anywhere, the same in the window, the console and on the phone. A normal release is as before."""
+
+    TEXT = "New TWEAKED version 1.4.0 is ready. Attention: installation requires a computer."
+
+    def setUp(self):
+        super().setUp()
+        self.fake.objects = ["print_stats", "gcode_macro TWEAKED_UPDATE", "gcode_macro _TWEAKED_NOTIFY"]
+        self.fake.release = bundle("1.4.0")
+        for asset in self.fake.release["assets"]:
+            asset["browser_download_url"] = "http://127.0.0.1:%d/asset/%s" % (self.fake.port, asset["name"])
+        self.fake.manifest = {"needs_pc": {"1.4.0": "changes the screen program"}}
+
+    def window(self):
+        return [s for s in self.fake.scripts if s.startswith("RESPOND TYPE=command")]
+
+    def test_the_owners_words_on_the_screen_the_console_and_the_phone(self):
+        self.assertEqual(self.due(self.notice()), "announced")
+        self.assertEqual(self.m.message((1, 4, 0), (1, 3, 1), pc_only=True), self.TEXT)
+        self.assertIn(self.TEXT, self.fake.scripts[0])
+        self.assertIn("RESPOND TYPE=error", self.fake.scripts[0])
+        self.assertIn("version 1.4.0 is ready. Attention: installation requires a computer.", self.fake.scripts[1])
+        self.assertNotIn("New TWEAKED version", self.fake.scripts[1])  # the console filter hides that text
+        self.assertIn(self.TEXT, self.fake.scripts[2])  # the phone
+        self.assertNotIn("Install", " ".join(self.fake.scripts[:2]))
+
+    def test_the_window_has_the_text_and_no_buttons(self):
+        self.assertEqual(self.due(self.notice()), "announced")
+        window = self.window()
+        self.assertIn("action:prompt_begin", window[0])
+        self.assertIn("action:prompt_show", window[-1])
+        self.assertTrue(any("installation requires a computer" in s for s in window), window)
+        text = " ".join(window)
+        for word in ("prompt_button", "prompt_footer_button", "Install", "TWEAKED_UPDATE"):
+            self.assertNotIn(word, text)
+
+    def test_it_works_without_the_updater_too(self):
+        self.fake.objects = ["print_stats"]
+        self.assertEqual(self.due(self.notice()), "announced")
+        self.assertIn(self.TEXT, self.fake.scripts[0])
+        self.assertTrue(any("installation requires a computer" in s for s in self.window()))
+
+    def test_a_skipped_release_that_needed_the_computer_counts(self):
+        # 1.4.0 itself is harmless, but the printer skipped 1.3.5, which was for the computer
+        self.fake.manifest = {"needs_pc": {"1.3.5": "new module"}}
+        self.assertEqual(self.due(self.notice()), "announced")
+        self.assertIn(self.TEXT, self.fake.scripts[0])
+
+    def test_a_release_the_printer_already_has_does_not_count(self):
+        self.fake.manifest = {"needs_pc": {"1.3.1": "old", "1.3.0": "older"}}  # the printer is on 1.3.1
+        self.assertEqual(self.due(self.notice()), "announced")
+        self.assertIn("press Install in the window", self.fake.scripts[0])
+        self.assertTrue(any("Install|TWEAKED_UPDATE CONFIRM=YES" in s for s in self.window()))
+
+    def test_an_ordinary_release_is_as_before(self):
+        self.fake.manifest = {"needs_pc": {}}
+        self.assertEqual(self.due(self.notice()), "announced")
+        self.assertIn("press Install in the window", self.fake.scripts[0])
+        self.assertTrue(any("Install|TWEAKED_UPDATE CONFIRM=YES" in s for s in self.window()))
+
+    def test_a_manifest_that_cannot_be_read_changes_nothing(self):
+        for status, body in ((404, {}), (200, "not a dict"), (200, {"needs_pc": "x"}), (200, {"needs_pc": {"x;y": "z"}})):
+            self.fake.manifest_status, self.fake.manifest = status, body
+            self.fake.scripts.clear()
+            with tempfile.TemporaryDirectory() as fresh:  # a state folder of its own: nothing announced yet
+                (Path(fresh) / "VERSION").write_text("1.3.1\n", encoding="utf-8")
+                n = self.m.Notice(self.fake.release_url, self.fake.moonraker, fresh)
+                self.assertEqual(self.due(n), "announced", (status, body))
+            self.assertIn("press Install in the window", self.fake.scripts[0], (status, body))
+
+    def test_without_a_bundle_it_asks_for_the_computer_as_before(self):
+        self.fake.release["assets"] = self.fake.release["assets"][:2]
+        self.assertEqual(self.due(self.notice()), "announced")
+        self.assertIn("with the help of a computer", self.fake.scripts[0])
+
+    def test_no_semicolon_quote_or_hash_in_any_line(self):
+        self.assertEqual(self.due(self.notice()), "announced")
+        for s in self.fake.scripts:
+            if not s.startswith("RESPOND"):
+                continue  # the phone line has its own, older format
+            body = s.split('MSG="', 1)[-1].rsplit('"', 1)[0]
+            for bad in (";", "#", "'"):
+                self.assertNotIn(bad, body, s)
+
+    def test_the_second_round_says_the_same_and_adds_last_reminder(self):
+        self.assertEqual(self.m.message((1, 4, 0), (1, 3, 1), pc_only=True, last=True), self.TEXT + " Last reminder.")
+
+    def test_the_window_on_a_visit_is_the_same_plain_one(self):
+        log = self.dir / "moonraker.log"
+        log.write_text("old\n", encoding="utf-8")
+        wall = [1000.0]
+        n = self.m.Notice(self.fake.release_url, self.fake.moonraker, self.dir, moonraker_log=log, wall=lambda: wall[0])
+        self.assertEqual(self.due(n), "announced")
+        self.fake.scripts.clear()
+        wall[0] += self.m.MIN_GAP + 1
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(IDENTIFY)
+        first = n.watch(0)
+        self.assertEqual(first if first != "settling" else n.watch(self.m.SETTLE + 1), "shown")
+        text = " ".join(self.fake.scripts)
+        self.assertIn("installation requires a computer", text)
+        for word in ("prompt_button", "prompt_footer_button", "Install"):
+            self.assertNotIn(word, text)
 
 
 class WindowOnOpenTest(Case):

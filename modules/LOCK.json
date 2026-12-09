@@ -259,7 +259,7 @@
  "/usr/local/lib/q2-update-notice/VERSION": "563d5c80c54e77e2f8454ecd5c14388f9ab3af77edc73b6f4736ada64527952c",
  "/usr/local/lib/q2-update-notice/console_filters.json": "c9fc96fd14b3467c56f57ef84e7c960fd7b64af1caecc92155f326e3f1022cb6",
  "/usr/local/lib/q2-update-notice/console_filters.py": "0bbeb0cd1946e35305a84caef709558df8999cc37574c5aa3ea73df5c307f612",
- "/usr/local/lib/q2-update-notice/q2_update_notice.py": "c6627cd96211b6f6f0b0f9747bcf994bdab8fa932a6a64b0902b53b42d65a133",
+ "/usr/local/lib/q2-update-notice/q2_update_notice.py": "ca65e4a0475b0a51960b183d4f2405664a0711e8d2db3235c9ab48984cc1ff3e",
  "/usr/local/lib/q2-update/VERSION": "563d5c80c54e77e2f8454ecd5c14388f9ab3af77edc73b6f4736ada64527952c",
  "/usr/local/lib/q2-update/build.py": "41b28a7f9f84e689568ff47297f7169a10b4934d257d9f5a8eb48fb0905ba4f4",
  "/usr/local/lib/q2-update/console_filters.py": "0bbeb0cd1946e35305a84caef709558df8999cc37574c5aa3ea73df5c307f612",
