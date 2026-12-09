@@ -115,6 +115,55 @@ class ModuleStatesTest(unittest.TestCase):
         got = self.states([a, b], changes((CFG, b"[x]\nfrom_a\nfrom_b\n", "config", ["a", "b"])), {CFG: b"[x]\n"})
         self.assertEqual(got, {"a": "new", "b": "new"})
 
+    def test_a_change_inside_lines_that_a_later_module_rebuilds_names_only_the_changed_module(self):
+        # 3.12.2026, on a printer: two added lines in gcode_macro.cfg and the window named all twelve modules of the file.
+        # A later module works inside the changed module's block, so that block is nowhere to be found as one piece.
+        a = self.shared("a", "[dry]\nmove\n", "[dry]\nguard\nlight\nmove\n", previous=[[["[dry]\nmove\n", "[dry]\nguard\nmove\n"]]])
+        b = self.shared("b", "move\n", "if homed\nmove\nend\n")
+        c = self.shared("c", "[other]\n", "[other]\nfrom_c\n")
+        before = b"[dry]\nguard\nif homed\nmove\nend\n[other]\nfrom_c\n"
+        after = b"[dry]\nguard\nlight\nif homed\nmove\nend\n[other]\nfrom_c\n"
+        got = self.states([a, b, c], changes((CFG, after, "config", ["a", "b", "c"])), {CFG: before})
+        self.assertEqual(got, {"a": "changed"})
+
+    def test_a_new_module_among_others_that_hang_on_the_same_line_names_only_itself(self):
+        # the Fluidd page: every module puts its script in front of the same tag, so only the last one is in one piece
+        tag = "<main>"
+        a, x, b, c = (mod(n, n, "Fluidd", {PAGE: {"edits": [[tag, "<s %s>" % n + tag]]}}) for n in "axbc")
+        before = b"<head><s a><s b><s c><main></head>"
+        after = b"<head><s a><s x><s b><s c><main></head>"
+        got = self.states([a, x, b, c], changes((PAGE, after, "upgrade", ["a", "x", "b", "c"])), {PAGE: before})
+        self.assertEqual(got, {"x": "new"})
+
+    def test_a_version_that_only_takes_a_line_away_is_a_change(self):
+        a = self.shared("a", "[x]\n", "[x]\nkeep\n", previous=[[["[x]\n", "[x]\nkeep\ngone\n"]]])
+        b = self.shared("b", "[two]\n", "[two]\nadded_by_b\n")
+        before = b"[x]\nkeep\ngone\n[two]\nadded_by_b\n"
+        after = b"[x]\nkeep\n[two]\nadded_by_b\n"
+        got = self.states([a, b], changes((CFG, after, "config", ["a", "b"])), {CFG: before})
+        self.assertEqual(got, {"a": "changed"})
+
+    def test_every_module_of_the_project_is_found_again_in_the_files_it_builds(self):
+        mods = [m for m in build.load_modules()
+                if any("edits" in spec for spec in m.get("files", {}).values()) and not m.get("generate")]
+        wanted = {}
+        for m in mods:
+            for path, spec in m["files"].items():
+                if spec.get("edits"):
+                    wanted.setdefault(path, []).append(m)
+        if not firmware.INDEX.is_file():     # no copy of QIDI's firmware here (the public test machines)
+            self.skipTest("QIDI's files are not here")
+        stock = firmware.extract_many(sorted(wanted))
+        for path, users in sorted(wanted.items()):
+            text, specs = stock[path], []
+            for m in users:
+                spec = m["files"][path]
+                text = build.apply_edits(text, spec["edits"], m["id"], any_eol=spec.get("base") == "printer")
+                specs.append((m["id"], spec))
+            with self.subTest(path=path):
+                self.assertEqual(install._versions_in(text, specs), {mid: 0 for mid, _ in specs})
+                self.assertEqual(install._versions_in(stock[path], specs), {})
+
     def test_replaced_text_of_a_version_no_longer_listed_is_a_change(self):
         a = mod("a", "a", "Fluidd", {PAGE: {"edits": [["qidi-text", "our-text-2"]]}})
         got = self.states([a], changes((PAGE, b"x our-text-2 y", "upgrade", ["a"])), {PAGE: b"x our-text-1 y"})

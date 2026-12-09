@@ -1840,23 +1840,61 @@ def short_path(path):
         return str(path)
 
 
-def _edit_state(current, new, spec, code, others):
+def _lf(data):
+    return data.replace(b"\r\n", b"\n")
+
+
+def _pairs(edits):
+    return [(_lf(a.encode("utf-8")), _lf(b.encode("utf-8"))) for a, b in edits]
+
+
+def _without(text, pairs):
+    """`text` with these edits taken out again, or None when they are not all there."""
+    for a, b in reversed(pairs):
+        there = (b in text and not (b != a and b in a and a in text)) if b else a not in text
+        if not there:
+            return None
+        if b:
+            text = text.replace(b, a, 1)
+    return text
+
+
+def _versions_in(data, specs):
+    """{module: n} for the modules of a shared file whose edits are in `data`: 0 = this version, 1 and up = an earlier one.
+
+    specs: [(module, spec)] in the order they are applied. A module's lines are often not in one piece once later modules
+    have worked inside or next to them, so the modules are taken out again one after the other, the last applied first.
+    Of several versions that are all there, the one with the most text is the one installed."""
+    text, found = _lf(data), {}
+    for mid, spec in reversed(specs):
+        best = None
+        for n, edits in enumerate([spec.get("edits", [])] + spec.get("previous", [])):
+            if not edits or len(edits[0]) != 2:
+                continue
+            pairs = _pairs(edits)
+            rest = _without(text, pairs)
+            size = sum(len(b) for _, b in pairs)
+            if rest is not None and (best is None or size > best[0]):
+                best = (size, n, rest)
+        if best is not None:
+            found[mid], text = best[1], best[2]
+    return found
+
+
+def _edit_state(current, spec, code, others, version):
     """(this run changes the module's own lines, some version of them is on the printer)
 
-    code: the file is a program file of ours in an earlier version, which need not be listed in the module - then QIDI's
-    text being gone says that we are there. others: the specs of the file's other modules; text that one of them adds
-    is not QIDI's text."""
-    lf = lambda data: data.replace(b"\r\n", b"\n")
-    pairs = lambda edits: [(lf(a.encode("utf-8")), lf(b.encode("utf-8"))) for a, b in edits]
-    current, new = lf(current), lf(new)
-    now = pairs(spec.get("edits", []))
-    before = [pair for edits in spec.get("previous", []) for pair in pairs(edits)]
-    touched = (any(b and new.count(b) > current.count(b) or a and current.count(a) > new.count(a) for a, b in now)
-               or any(b and current.count(b) > new.count(b) for _, b in before))
-    added = [lf(b.encode("utf-8")) for spec in others for _, b in spec.get("edits", [])]
-    present = (any(b and b not in a and b in current for a, b in now + before)
+    version: what _versions_in found of the module on the printer. code: the file is a program file of ours in an earlier
+    version, which need not be listed in the module - then QIDI's text being gone says that we are there. others: the
+    specs of the file's other modules; text that one of them adds is not QIDI's text."""
+    current = _lf(current)
+    now = _pairs(spec.get("edits", []))
+    before = [pair for edits in spec.get("previous", []) for pair in _pairs(edits)]
+    added = [_lf(b.encode("utf-8")) for other in others for _, b in other.get("edits", [])]
+    present = (version is not None
+               or any(b and b not in a and b in current for a, b in now + before)
                or code and any(a and a not in current and not any(a in b for b in added) for a, _ in now))
-    return touched, present
+    return version != 0, present
 
 
 def _outside_patches(data, specs):
@@ -1889,7 +1927,7 @@ def module_states(p, selected, changes, actions=()):
             reads[path] = p.read(path)
     touched, present = set(), set()
     for path, new, kind, mods in changes:
-        parts = {}
+        parts, versions = {}, None
         for mid in mods:
             spec = spec_of(mid, path)
             if kind in ("new", "replace") or spec is None:  # not there yet, QIDI's own file, or a generated one
@@ -1904,7 +1942,10 @@ def module_states(p, selected, changes, actions=()):
             else:
                 others = [spec_of(other, path) or {} for other in mods if other != mid]
                 if spec.get("edits"):
-                    parts[mid] = _edit_state(reads[path], new, spec, kind == "upgrade", others)
+                    if versions is None:
+                        versions = _versions_in(reads[path], [(other, spec_of(other, path)) for other in mods
+                                                              if spec_of(other, path) and spec_of(other, path).get("edits")])
+                    parts[mid] = _edit_state(reads[path], spec, kind == "upgrade", others, versions.get(mid))
                 else:  # the whole program is built (screen-program); the other modules only patch it
                     parts[mid] = (_outside_patches(reads[path], others) != _outside_patches(new, others), True)
         if not any(t for t, _ in parts.values()):
