@@ -75,6 +75,22 @@ class RealModulesTest(unittest.TestCase):
                         if edits:
                             self.assertIn(edits, known, "%s: the patch of %s is not in previous" % (m["id"], commit[:7]))
 
+    def test_every_released_version_of_a_text_edit_is_still_known(self):
+        """The same for text edits (a configuration file, Fluidd, QIDI's Python code): the installer run from a clone
+        must recognise what an earlier release put on a printer. (The release itself adds them: release.py
+        with_released_edits.) Skipped where the release tags are not fetched."""
+        import release
+        found = release.released_edits(release.REPO)
+        if not found:
+            self.skipTest("no release tags here")
+        for m in build.load_modules():
+            for path, spec in m.get("files", {}).items():
+                if not spec.get("edits"):
+                    continue
+                known = [spec["edits"]] + spec.get("previous", [])
+                for edits in found.get((m["id"], path), []):
+                    self.assertIn(edits, known, "%s: %s has a released version that is not in previous" % (m["id"], path))
+
 
 class ModuleStatesTest(unittest.TestCase):
     """Many modules share one file: only the module whose own part changes is named."""
