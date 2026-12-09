@@ -59,6 +59,25 @@ class ScreenSpaghetti(unittest.TestCase):
             for mine, (a, _) in EDITS.items():
                 self.assertTrue(offset + len(old) // 2 <= mine or mine + len(a) <= offset)
 
+    def test_the_phones_answer_uses_the_agreed_field_and_the_addresses_read_from_QIDIs_program(self):
+        # Klipper's q2_spaghetti.tap (modules/dark-mode-light, TWEAKED_ALARM_TAP) is read by the screen; the addresses are those of
+        # QIDI's 02.04 error window (built at 0x54ae60; its button handlers 0x550bb0 / 0x550b54 call the actions kept at
+        # +0x70 / +0x78) and of the two "Continue" actions of the foreign object and spaghetti windows
+        self.assertIn(b"tap", EDITS[CODE_F][1])
+        source = (SOURCE / "cave.c").read_text(encoding="utf-8")
+        for text in ("0x5a2a6b8UL", "0x6163f4UL", "0x616300UL", '"tap"', "ev_send(button, EV_CLICKED, 0)"):
+            self.assertIn(text, source)
+        light = (ROOT / "modules" / "dark-mode-light" / "files" / "q2_print_light.py").read_text(encoding="utf-8")
+        self.assertIn("'tap': self.caselight.q2_tap", light)
+        self.assertIn("* 4 + (1 if action == 'resume' else 2)", light)         # Continue = 1, Stop = 2: the screen reads x & 3
+
+    def test_the_button_is_pressed_only_in_a_shown_alarm_window_and_never_by_a_first_value(self):
+        source = (SOURCE / "cave.c").read_text(encoding="utf-8")
+        body = source[source.index("static void tap_later"):source.index("static void walk")]
+        for text in ("& HIDDEN) return", "!= CONT_FOREIGN && w[0xf] != CONT_NOODLE) return", "g_tap_known && x != g_tap_val"):
+            self.assertIn(text, body)
+        self.assertNotIn("wake", body.lower())                                   # no touch, no backlight
+
     def test_source_is_here(self):
         for name in ("cave.c", "stub.S", "build_cave.py"):
             self.assertTrue((SOURCE / name).is_file(), name)

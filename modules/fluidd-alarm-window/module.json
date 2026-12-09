@@ -1,0 +1,22 @@
+{
+ "id": "fluidd-alarm-window",
+ "group": "Fluidd",
+ "short": "AI alarm window: Stop or Continue",
+ "order": 152,
+ "title": "Fluidd: a window with 'Stop Printing' / 'Continue Printing' when the AI pauses a print",
+ "files": {
+  "/home/qidi/klipper/klippy/extras/q2_alarm_window.py": {
+   "source": "files/q2_alarm_window.py"
+  },
+  "/home/qidi/klipper/klippy/extras/q2_alarm_press.sh": {
+   "source": "files/q2_alarm_press.sh"
+  },
+  "/home/qidi/printer_data/config/klipper-macros-qd/q2_alarm_window.cfg": {
+   "source": "files/q2_alarm_window.cfg"
+  }
+ },
+ "restart": [
+  "klipper"
+ ],
+ "note": "When a print is paused within 30 s after the AI raised an alarm (foreign object or spaghetti), Fluidd shows a window with 'Stop Printing' and 'Continue Printing'. Nothing is answered without a click. A click has the printer's screen program press that button itself (TWEAKED_ALARM_TAP, module screen-spaghetti-switch), so the window there is closed too and a dark screen stays dark. If that does not answer within 6 s, the button is touched through the module printer-screen-touch (a sleeping screen wakes; a chamber light switched off for the print stays off). Without the touch module, or when the screen does not react, the print is resumed or cancelled directly and the window on the screen stays. The Fluidd window goes away when the alarm is answered on the screen or from the phone. It is seen only in an open Fluidd page. Needs no phone notifications. Tested on a PC only."
+}

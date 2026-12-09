@@ -205,12 +205,50 @@ static int truth(const u8 *v, int old) {
     if (v[0] == 7) return *(const double*)(v + 8) != 0.0;
     return old;
 }
+// -- the phone answers the AI alarm window (foreign object, spaghetti) ----------------------------------------------
+// Klipper's field q2_spaghetti.tap is seq * 4 + 1 (Continue) or + 2 (Stop), a new number with every request. The first
+// value the screen sees is only remembered (a screen or Klipper that starts must never act on an old request); a later,
+// different one is acted on ONCE: on the screen thread the button of QIDI's error window is pressed with the same
+// event a finger makes, so everything the finger does follows (hide, RESUME / its Stop action, acknowledge, remove the
+// message). Only while that window is shown and its right-hand action is one of the two spaghetti / foreign "Continue"
+// functions; any other window, or none, and nothing happens. The screen is not woken: no touch, no backlight.
+#define POPUP        0x5a2a6b8UL     // QIDI's error window (built at 0x54ae60): [0] root, [9] left, [0xb] right button,
+                                     // +0x70 / +0x78 the actions of the left / right button
+#define HIDDEN       1
+#define CONT_FOREIGN 0x6163f4UL      // "Continue" of the foreign-object window: RESUME, acknowledge, remove
+#define CONT_NOODLE  0x616300UL      // the same for the spaghetti window
+static volatile u64 g_tap_val;
+static volatile int g_tap_known, g_tap_act;
+static void tap_later(void *unused) {
+    (void)unused;
+    int act = g_tap_act;
+    g_tap_act = 0;
+    u64 *w = (u64*)POPUP;
+    void *root = (void*)w[0];
+    if (!root || (act != 1 && act != 2)) return;
+    if (*(u32*)((char*)root + 0x30) & HIDDEN) return;                // no window on the screen
+    if (w[0xf] != CONT_FOREIGN && w[0xf] != CONT_NOODLE) return;     // a window, but not an AI alarm
+    void *button = (void*)(act == 1 ? w[0xb] : w[9]);
+    if (button) ev_send(button, EV_CLICKED, 0);
+}
+static void tap_value(const u8 *v) {
+    if (v[0] != 5 && v[0] != 6) return;
+    u64 x = *(const u64*)(v + 8);
+    int act = (int)(x & 3);
+    if (g_tap_known && x != g_tap_val && (act == 1 || act == 2) && !g_tap_act) {
+        g_tap_act = act;
+        async_call((void*)tap_later, 0);                              // like QIDI's own light value
+    }
+    g_tap_val = x;
+    g_tap_known = 1;
+}
 static void walk(const u8 *node, int depth) {
     if (!node || depth > 12) return;
     const char *k = *(char *const*)(node + 0x20);
     u64 len = *(const u64*)(node + 0x28);
     if (is(k, len, "available")) g_available = truth(node + 0x40, g_available);
     else if (is(k, len, "on")) g_on = truth(node + 0x40, g_on);
+    else if (is(k, len, "tap")) tap_value(node + 0x40);
     walk(*(u8 *const*)(node + 0x10), depth + 1);
     walk(*(u8 *const*)(node + 0x18), depth + 1);
 }

@@ -49,7 +49,13 @@ elif ":8082/" in url:
             stop = json.loads(body)["x"] < 0.5
             open(os.environ["FAKE_STATE"], "w").write("cancelled" if stop else "printing")
 elif "gcode/script" in url:
-    note(script=url.split("script=", 1)[1].replace("%20", " ").replace("%3D", "="))
+    script = url.split("script=", 1)[1].replace("%20", " ").replace("%3D", "=")
+    note(script=script)
+    if script.startswith("TWEAKED_ALARM_TAP") and os.environ.get("FAKE_TAP", "acts") == "acts":
+        # the screen program presses its button: the print goes on, or ends
+        open(os.environ["FAKE_STATE"], "w").write("cancelled" if script.endswith("cancel") else "printing")
+    if script.startswith("TWEAKED_ALARM_TAP") and os.environ.get("FAKE_TAP") == "missing":
+        sys.exit(7)
 elif "TWEAKED_NOTIFY" in url:
     print(json.dumps({"result": {"status": {"gcode_macro _TWEAKED_NOTIFY": {"ai_pause": int(os.environ.get("FAKE_AI_PAUSE", "0"))}}}}))
 elif "save_variables" in url:
@@ -104,10 +110,11 @@ class ListenTests(unittest.TestCase):
         (self.dir / "screen").write_text(self.screen)
         env = dict(os.environ, Q2_NOTIFY_CONF=str(self.conf), Q2_NOTIFY_CURL="python3 %s" % (self.dir / "curl.py"),
                    Q2_NOTIFY_VIDEO="python3 %s" % (self.dir / "video.py"), Q2_NOTIFY_RETRY="0",
-                   Q2_NOTIFY_SEND="python3 %s" % (self.dir / "send.py"), **self.extra_env,
+                   Q2_NOTIFY_SEND="python3 %s" % (self.dir / "send.py"),
                    Q2_NOTIFY_LOOPS=str(loops), FAKE_LOG=str(self.log), FAKE_STREAM=str(self.dir / "stream"),
                    FAKE_STATE=str(self.dir / "state"), FAKE_SCREEN=str(self.dir / "screen"),
-                   Q2_NOTIFY_STEP="0", Q2_NOTIFY_WAIT_TRIES="3", Q2_NOTIFY_LIGHT_WAIT="0", Q2_NOTIFY_TMP=str(self.dir))
+                   Q2_NOTIFY_STEP="0", Q2_NOTIFY_WAIT_TRIES="3", Q2_NOTIFY_TAP_TRIES="0", Q2_NOTIFY_LIGHT_WAIT="0", Q2_NOTIFY_TMP=str(self.dir))
+        env.update(self.extra_env)
         r = subprocess.run(["sh", str(LISTEN)], env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         import time
@@ -290,6 +297,53 @@ class AlarmWindowTests(ListenTests):
         self.screen = "0"
         calls = self.listen(["resume"], state="paused")
         self.assertEqual(self.posts(calls), ["resume"])
+
+    # -- the screen program presses its own button (TWEAKED_ALARM_TAP): no touch, no waking ---------------------------------
+    def tap(self, **env):
+        self.alarm(Q2_NOTIFY_TAP_TRIES="3", **env)
+
+    def test_the_screen_program_presses_continue_and_nothing_touches_the_screen(self):
+        self.tap()
+        self.screen = "0"                                       # a dark screen stays dark: no touch, no word to Klipper
+        calls = self.listen(["resume"], state="paused")
+        self.assertEqual(self.order(calls), ["TWEAKED_ALARM_TAP ACTION=resume"])
+        self.assertEqual(self.touches(calls), [])
+        self.assertEqual(self.posts(calls), [])
+
+    def test_the_screen_program_presses_stop_too(self):
+        self.tap()
+        calls = self.listen(["cancel"], state="paused")
+        self.assertEqual(self.order(calls), ["TWEAKED_ALARM_TAP ACTION=cancel"])
+        self.assertEqual(self.touches(calls), [])
+        self.assertEqual(self.posts(calls), [])
+
+    def test_an_answer_that_does_not_come_goes_on_with_the_touch(self):
+        for mode in ("ignores", "missing"):
+            with self.subTest(mode):
+                self.tap(FAKE_TAP=mode, FAKE_TOUCH="acts")
+                calls = self.listen(["cancel"], state="paused")
+                self.assertEqual(self.order(calls)[0], "TWEAKED_ALARM_TAP ACTION=cancel")
+                self.assertEqual([a for a, _ in self.touches(calls)], ["arm", "tap", "disarm"])
+                self.assertEqual(self.posts(calls), [])
+                self.log.unlink()
+                (self.dir / "log.jsonl.conn").unlink()
+
+    def test_without_any_answer_the_plain_call_is_the_last_step(self):
+        self.tap(FAKE_TAP="ignores", FAKE_TOUCH="missing")
+        calls = self.listen(["resume"], state="paused")
+        self.assertEqual(self.order(calls)[0], "TWEAKED_ALARM_TAP ACTION=resume")
+        self.assertEqual(self.posts(calls), ["resume"])
+
+    def test_the_screen_program_is_asked_only_for_an_alarm_window(self):
+        self.extra_env = {"FAKE_ALARM": "", "FAKE_AI_PAUSE": "0", "Q2_NOTIFY_TAP_TRIES": "3"}
+        calls = self.listen(["resume"], state="paused")
+        self.assertNotIn("TWEAKED_ALARM_TAP ACTION=resume", self.order(calls))
+        self.assertEqual(self.posts(calls), ["resume"])
+
+    def test_nothing_is_asked_when_the_print_is_not_paused(self):
+        self.tap()
+        calls = self.listen(["resume", "cancel"], state="printing")
+        self.assertEqual(self.order(calls), [])
 
     def test_other_pauses_are_not_touched(self):
         self.plain_call_only("", ai_pause="0")

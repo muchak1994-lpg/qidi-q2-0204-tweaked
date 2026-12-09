@@ -37,6 +37,17 @@ class Cmd:
         return int(self.value)
 
 
+class ActionCmd(Cmd):
+    """A command with a text parameter (ACTION=...); error() is what Klipper's gcmd.error raises."""
+    def __init__(self, action):
+        super().__init__(0)
+        self.action = action
+        self.error = RuntimeError
+
+    def get(self, name, default=None, **kw):
+        return self.action
+
+
 class Rig:
     def __init__(self, state="printing", noodle=1, plate=0, lamp=1.0):
         spec = importlib.util.spec_from_file_location("q2_print_light", FILE)
@@ -73,6 +84,13 @@ class Rig:
 
     def spaghetti(self, value):
         self.commands["TWEAKED_SPAGHETTI"](Cmd(value))
+
+    def alarm_tap(self, action):
+        self.commands["TWEAKED_ALARM_TAP"](ActionCmd(action))
+
+    @property
+    def tap(self):
+        return self.added["q2_spaghetti"].get_status(0)["tap"]
 
     @property
     def switch(self):
@@ -239,6 +257,43 @@ class SleepingScreenTest(unittest.TestCase):
         rig = Rig(noodle=0, plate=1)
         rig.ai._foreign_check_sd = object()
         self.assertTrue(self.lit_asleep(rig))
+
+    def test_the_phones_answer_to_an_alarm_window_is_a_new_number_only_in_a_pause(self):
+        rig = Rig(state="paused")
+        self.assertEqual(rig.tap, 0)
+        rig.alarm_tap("resume")
+        first = rig.tap
+        self.assertEqual(first % 4, 1)                       # Continue
+        rig.alarm_tap("cancel")
+        second = rig.tap
+        self.assertEqual(second % 4, 2)                      # Stop
+        self.assertGreater(second // 4, first // 4)         # always a new number, also twice in one second
+        rig.alarm_tap("RESUME")
+        self.assertEqual(rig.tap % 4, 1)
+        self.assertGreater(rig.tap // 4, second // 4)
+
+    def test_no_pause_no_answer_and_a_wrong_action_is_refused(self):
+        for state in ("printing", "standby", "complete", "cancelled", "error"):
+            rig = Rig(state=state)
+            rig.alarm_tap("resume")
+            rig.alarm_tap("cancel")
+            self.assertEqual(rig.tap, 0, state)
+            self.assertEqual(len(rig.said), 2)
+        rig = Rig(state="paused")
+        with self.assertRaises(RuntimeError):
+            rig.alarm_tap("pause")
+        self.assertEqual(rig.tap, 0)
+
+    def test_the_number_survives_a_state_change_and_is_not_sent_by_a_broken_status(self):
+        rig = Rig(state="paused")
+        rig.alarm_tap("cancel")
+        number = rig.tap
+        rig.state("printing")
+        rig.state("complete")
+        self.assertEqual(rig.tap, number)                    # nothing but a request changes it
+        rig.smart.save_variables = None                      # the status cannot be made: no number at all
+        status = rig.added["q2_spaghetti"].get_status(0)
+        self.assertEqual(status, {"available": 0, "on": 0, "n": 0})
 
     def test_a_light_switched_on_in_the_print_stays(self):
         rig = Rig(noodle=0)

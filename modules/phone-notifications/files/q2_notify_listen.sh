@@ -12,10 +12,14 @@
 # resume/cancel go to Moonraker on this printer (127.0.0.1); the state is read first, so a command delivered twice (the
 # listener reconnects) does nothing the second time.
 # While the window of an AI alarm (foreign object, spaghetti) is on the printer's screen, Resume/Cancel press ITS button
-# ("Continue Printing" / "Stop Printing") through the optional module printer-screen (touch service on 127.0.0.1:8082), so the
-# screen does exactly what a finger would do and the window closes by itself. The service is armed for those few seconds only.
-# If the touch service is missing, the screen stays dark, or the print is still paused a few seconds later, the plain
-# Moonraker call is made as before. A video name may not contain / \ ; | & $ ` ' " < > * ? ~ ! # and
+# ("Continue Printing" / "Stop Printing"), so the screen does exactly what a finger would do and the window closes by itself:
+#   1. TWEAKED_ALARM_TAP: the screen program (module screen-spaghetti-switch) presses the button itself when Klipper's
+#      printer.q2_spaghetti.tap gets a new number. Nothing touches the screen, so a dark one stays dark.
+#   2. If the print is still paused after TAP_TRIES seconds (an older screen program, no window): a touch through the optional
+#      module printer-screen (touch service on 127.0.0.1:8082); a dark screen wakes for it. The service is armed for those few
+#      seconds only.
+#   3. If the touch service is missing, the screen stays dark, or the print is still paused a few seconds later, the plain
+#      Moonraker call is made as before. A video name may not contain / \ ; | & $ ` ' " < > * ? ~ ! # and
 # may not start with - or . : it is passed to q2_notify_video.sh as ONE argument and never reaches a shell.
 # If the connection drops the listener connects again after 10 s. Does nothing when the notifications are off.
 
@@ -28,6 +32,7 @@ MOONRAKER="${Q2_NOTIFY_MOONRAKER:-http://127.0.0.1:7125}"
 TOUCH="${Q2_NOTIFY_TOUCH:-http://127.0.0.1:8082}"
 STEP="${Q2_NOTIFY_STEP:-1}"            # seconds between the checks after a tap (the tests use 0)
 WAIT_TRIES="${Q2_NOTIFY_WAIT_TRIES:-6}"
+TAP_TRIES="${Q2_NOTIFY_TAP_TRIES:-6}"     # seconds the screen program gets to press its own button (0: do not ask it)
 LIGHT_WAIT="${Q2_NOTIFY_LIGHT_WAIT:-5}"   # seconds the camera gets after the light came on (as for the AI's plate check)
 LIGHT_TRIES="${Q2_NOTIFY_LIGHT_TRIES:-20}" # looks, STEP apart, for the light to come on (its command may wait its turn)
 TMP="${Q2_NOTIFY_TMP:-/tmp}"
@@ -90,6 +95,14 @@ left_pause() {
         n=$((n + 1))
     done
     gone
+}
+
+# Asks the screen program to press the button of the alarm window itself ($1 resume|cancel); true when the print is no longer
+# paused a few seconds later. A screen program without the answer, or without that window, does nothing: the caller goes on.
+alarm_tap() {
+    [ "$TAP_TRIES" -gt 0 ] || return 1
+    $CURL -s --max-time 5 -X POST "$MOONRAKER/printer/gcode/script?script=TWEAKED_ALARM_TAP%20ACTION%3D$1" >/dev/null 2>&1 || return 1
+    left_pause "$TAP_TRIES"
 }
 
 # Tells the printer that the next waking of its screen is the phone's tap (1) or that it will not come (0): a chamber light
@@ -189,7 +202,11 @@ handle() {
     case "$line" in
         resume|cancel)
             [ "$(print_state)" = "paused" ] || return 0
-            alarm_window && press_alarm_button "$line" && return 0
+            if alarm_window; then
+                alarm_tap "$line" && return 0
+                [ "$(print_state)" = "paused" ] || return 0
+                press_alarm_button "$line" && return 0
+            fi
             [ "$(print_state)" = "paused" ] && $CURL -s --max-time 10 -X POST "$MOONRAKER/printer/print/$line" >/dev/null 2>&1
             ;;
         photo)

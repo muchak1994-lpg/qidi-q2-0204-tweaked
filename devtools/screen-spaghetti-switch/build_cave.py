@@ -155,12 +155,15 @@ def main():
     mod = {
         "id": ID, "group": "Printer screen", "short": "Spaghetti switch above Lighting", "order": ORDER,
         "title": "Printer screen, Control page: a second switch \"Spaghetti\" with its own icon above \"Lighting\", both pills the same width (shows Klipper's "
-                 "q2_spaghetti, sends TWEAKED_SPAGHETTI); while it is off in a print, no spaghetti window and no pause",
+                 "q2_spaghetti, sends TWEAKED_SPAGHETTI); while it is off in a print, no spaghetti window and no pause; the phone's "
+                 "Continue / Stop of an AI alarm window is pressed on the screen without waking it",
         "files": {CLIENT: {"byte_edits": edits}},
         "restart": ["qidi-client"],
         "note": "Our code (%d bytes) in the segment of screen-program, source and builder in devtools/%s/. Three calls "
                 "are redirected (the third: while q2_spaghetti is available and off, a spaghetti report is ignored), one unused name of the screen's subscription list (neopixel RGB) becomes q2_spaghetti, "
-                "two program headers grow. Needs screen-program and the Klipper object q2_spaghetti." % (len(code), ID),
+                "two program headers grow. The field q2_spaghetti.tap (a new number = the phone's answer) presses the button of QIDI's "
+                "alarm window with the event a finger makes, on the screen thread, only while that window is shown. "
+                "Needs screen-program and the Klipper object q2_spaghetti." % (len(code), ID),
     }
     target = ROOT / "modules" / ID / "module.json"
     target.parent.mkdir(parents=True, exist_ok=True)

@@ -10,6 +10,7 @@ import json
 import sys
 import tempfile
 import shutil
+import subprocess
 import unittest
 import warnings
 from contextlib import redirect_stdout
@@ -46,6 +47,33 @@ class RealModulesTest(unittest.TestCase):
             self.assertLessEqual(len(m["short"]), 48, m["id"] + ": " + m["short"])
         names = [m["short"] for m in mods]
         self.assertEqual(sorted(names), sorted(set(names)), "two modules with one name")
+
+    def test_every_committed_version_of_a_byte_patch_is_still_known(self):
+        """A printer with an earlier version of a patch has the module: the window says "changed", not "new", and an
+        optional module is kept. So a changed patch keeps its earlier versions in "previous"."""
+        repo = Path(build.__file__).resolve().parent.parent
+        try:
+            subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, check=True)
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("no git history here")
+        for m in build.load_modules():
+            name = "modules/%s/module.json" % m["id"]
+            patched = {path: spec for path, spec in m.get("files", {}).items() if spec.get("byte_edits")}
+            if not patched:
+                continue
+            commits = subprocess.run(["git", "-C", str(repo), "log", "--format=%H", "--", name],
+                                     capture_output=True, text=True).stdout.split()
+            for path, spec in patched.items():
+                known = [spec["byte_edits"]] + spec.get("previous", [])
+                for commit in commits:
+                    shown = subprocess.run(["git", "-C", str(repo), "show", "%s:%s" % (commit, name)],
+                                           capture_output=True, text=True)
+                    if shown.returncode:
+                        continue
+                    old = json.loads(shown.stdout).get("files", {}).get(path, {})
+                    for edits in [old.get("byte_edits")] + old.get("previous", []):
+                        if edits:
+                            self.assertIn(edits, known, "%s: the patch of %s is not in previous" % (m["id"], commit[:7]))
 
 
 class ModuleStatesTest(unittest.TestCase):

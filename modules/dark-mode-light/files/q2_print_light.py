@@ -20,10 +20,14 @@ What is switched during a print (screen, Fluidd, the print file) holds until tha
 - Light mode "Manual": the screen has no say, the button rules.
 - The phone's tap on an AI alarm window wakes the screen: after TWEAKED_PHONE_TAP that waking lights nothing that was
   switched off.
+- TWEAKED_ALARM_TAP ACTION=resume|cancel (the phone's Continue / Stop of an AI alarm): while the print is paused, the field
+  printer.q2_spaghetti.tap gets a new number. The screen program (module screen-spaghetti-switch) presses the button of its
+  alarm window when it sees a new number, without waking the screen. Nothing else reads the field.
 
 The detection is off for the AI service because it sees grey frames only (q2_ai_off, read by q2_dark_marker).
 """
 import logging
+import time
 
 LIMIT = 480.             # s: what the screen stays lit after a touch (measured: about 8 minutes)
 PRINT = ('printing', 'paused')
@@ -41,9 +45,10 @@ class Q2Spaghetti:
             saved = bool(self.caselight._q2_saved('enable_noodle_detection'))
             return {'available': int(saved and self.caselight._q2_in_print()),
                     'on': int(saved and not self.caselight.q2_ai_off),
-                    'n': self.caselight.q2_uses}
+                    'n': self.caselight.q2_uses,
+                    'tap': self.caselight.q2_tap}
         except Exception:
-            return {'available': 0, 'on': 0, 'n': 0}
+            return {'available': 0, 'on': 0, 'n': 0}        # no 'tap': the screen must not see a number that is not there
 
 
 class Q2PrintLight:
@@ -53,10 +58,13 @@ class Q2PrintLight:
         self.q2_timelapse = 1           # as the screen said last; unknown counts as on
         self.q2_timer = None
         self.q2_uses = 0                # uses of the detection switch, also refused ones: the switches draw anew
+        self.q2_tap = 0                 # the phone's answer to an alarm window: seq * 4 + 1 (Continue) or + 2 (Stop)
         self._q2_forget()
         self.printer.add_object('q2_spaghetti', Q2Spaghetti(self))
         self.gcode.register_command('TWEAKED_SPAGHETTI', self._q2_cmd_spaghetti,
                                     desc="Spaghetti detection of the running print: VALUE=0 or 1")
+        self.gcode.register_command('TWEAKED_ALARM_TAP', self._q2_cmd_alarm_tap,
+                                    desc="The phone presses Continue or Stop of the AI alarm window: ACTION=resume or cancel")
         self.gcode.register_command('TWEAKED_PHONE_TAP', self._q2_cmd_phone_tap,
                                     desc="The next waking of the screen is the phone's tap, not a look inside: ON=0 or 1")
 
@@ -137,6 +145,18 @@ class Q2PrintLight:
                                             "switch it off separately.")
         except Exception:
             logging.exception("q2_print_light: TWEAKED_SPAGHETTI")
+
+    def _q2_cmd_alarm_tap(self, gcmd):
+        # One new number in printer.q2_spaghetti.tap per request; the screen presses its button once when it sees a number it
+        # has not seen (the first one it sees after its own start is only remembered). Time makes the number grow also over
+        # a restart of Klipper. A request without a pause means nothing and is dropped here.
+        action = gcmd.get('ACTION').lower()
+        if action not in ('resume', 'cancel'):
+            raise gcmd.error("ACTION must be resume or cancel")
+        if self._q2_state() != 'paused':
+            self.gcode.respond_info("The print is not paused: nothing sent to the screen.")
+            return
+        self.q2_tap = max(self.q2_tap // 4 + 1, int(time.time())) * 4 + (1 if action == 'resume' else 2)
 
     def _q2_cmd_phone_tap(self, gcmd):
         # The phone answers an AI alarm by touching the alarm window (q2_notify_listen.sh). One mark, no time window: the
