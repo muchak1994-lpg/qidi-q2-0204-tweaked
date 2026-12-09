@@ -265,7 +265,7 @@
  "/usr/local/lib/q2-update/console_filters.py": "0bbeb0cd1946e35305a84caef709558df8999cc37574c5aa3ea73df5c307f612",
  "/usr/local/lib/q2-update/ed25519.py": "29788f1af1bfdb346b6dc184d01b80e653fe196046bc2928896a9d361be7035e",
  "/usr/local/lib/q2-update/firmware.py": "e5792246f2e3032b3f0bd229eea7d22beab3de4a43ff9c54a9856bb7171a77d9",
- "/usr/local/lib/q2-update/install.py": "89209148d4ef41aa9564c3a058830ae46fbf6959fa756d2c63298d7692d2cbf8",
+ "/usr/local/lib/q2-update/install.py": "5988bf6946dc535fe3e044a2a0a02d0ab1c01daa07658c1960b51e860cc1cd1e",
  "/usr/local/lib/q2-update/kernel.py": "08e99db78120fbec715dd0df3b4053ddfe375855cfebbe4a9e27ec526ffe62c5",
  "/usr/local/lib/q2-update/local_printer.py": "219237d2c10dc6c950b1cf4bca3833451f06bad5c49878f3eea5a6355738b7f1",
  "/usr/local/lib/q2-update/notify_setup.py": "733a48f4ca7d8be70049e13990941cca7e8d6981a12ffc3dbea2e1af27e771ff",
