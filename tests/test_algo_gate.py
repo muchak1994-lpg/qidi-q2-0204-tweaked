@@ -443,6 +443,61 @@ class Logging(GateBase):
         self.assertEqual((gate.seen, gate.dark), (4, 2))
 
 
+class BrightnessRecord(GateBase):
+    """10.12.2026: in one print the camera's picture turned dark half way and the AI saw no spaghetti; nothing said when it
+    happened or how dark it got. So the service writes the brightness down every 30 s, into its own log only: no message to
+    anybody. The lower half is where the plate is; its median is not moved by the white toolhead."""
+
+    def setUp(self):
+        super().setUp()
+        self.gate = self.cv2.VideoCapture._q2gate
+        self.now = 1000.0
+        self.gate.settings.clock = lambda: self.now
+        self.gate.measured = self.now
+
+    def plate_and_head(self):
+        f = frame_of(100)
+        f[240:] = 40
+        f[240:, :200] = 250  # the white head in front of the plate: under half of the lower half
+        return f
+
+    def brightness_lines(self, frames, step):
+        with self.assertLogs(LOGGER, level="DEBUG") as logs:
+            self.gate.logger.info("marker")
+            for f in frames:
+                self.now += step
+                self.read(f)
+        return [r.getMessage() for r in logs.records if "brightness" in r.getMessage()]
+
+    def test_one_line_every_30_seconds_with_the_whole_frame_and_the_plate(self):
+        lines = self.brightness_lines([self.plate_and_head() for _ in range(10)], step=10.0)
+        self.assertEqual(len(lines), 3, lines)  # 100 s of frames
+        self.assertIn("plate 40", lines[0])
+        self.assertIn("frame 103", lines[0])  # (240 rows of 100 + 240 rows of 440/640 * 40 + 200/640 * 250) / 480
+
+    def test_a_dark_frame_is_measured_as_the_camera_gave_it(self):
+        lines = self.brightness_lines([dark_frame()], step=31.0)
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn("plate 19", lines[0])
+
+    def test_switched_off_gate_still_records(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = os.path.join(tmp, "conf")
+            with open(conf, "w") as handle:
+                handle.write("off")
+            self.gate.settings.conf_path = conf
+            self.gate.settings.refresh(force=True)
+            lines = self.brightness_lines([self.plate_and_head()], step=31.0)
+        self.assertEqual(len(lines), 1, lines)
+
+    def test_a_failure_while_measuring_does_not_touch_the_frame_or_the_gate(self):
+        original = light_frame()
+        self.now += 31.0
+        with mock.patch.object(type(self.gate), "plate_median", side_effect=RuntimeError("no")):
+            self.assertIs(self.read(original)[1], original)
+        self.assertEqual(self.gate.errors, 0)
+
+
 class Memory(GateBase):
     def test_nothing_is_kept_between_frames(self):
         gate = self.cv2.VideoCapture._q2gate

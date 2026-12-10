@@ -276,6 +276,8 @@ class Rig:
             elif line.startswith("G1 "):
                 if self.park_fails:
                     raise GcodeError("the head did not move")
+                if getattr(self, "mesh", None) and "z" not in self.machine.homed:
+                    raise GcodeError("Must home axis first")           # the mesh adds a Z move to every move to the side
                 words = {w[0]: float(w[1:]) for w in line.split()[1:]}
                 for k, axis in enumerate("XYZ"):
                     if axis in words:
@@ -890,6 +892,43 @@ class PlateCheckLampTests(unittest.TestCase):
 
 PARK = "G90\nG1 X260 Y260 F3000\nM400"
 MOVING = "PEI foreign object check: moving the head to the rear right corner, away from the camera's view of the plate."
+
+
+class LoadedMeshTests(unittest.TestCase):
+    """10.12.2026: the owner had loaded the saved bed mesh to look at it, then started a print. With a mesh in force every move
+    to the side also moves the bed (Klipper splits the move and adds the correction), the check's Z is not homed, Klipper
+    refused ("Must home axis first: 260.940 24.000 5.027") and the print was cancelled. The file's own start clears the mesh
+    and measures a new one, so the check drops it before it moves anything."""
+
+    def rig(self, **kwargs):
+        rig = Rig(positives=[], light=1.0, **kwargs)
+        rig.mesh = True
+        rig.objects["bed_mesh"] = types.SimpleNamespace(set_mesh=lambda mesh: setattr(rig, "mesh", mesh))
+        return rig
+
+    def test_a_loaded_mesh_does_not_stop_the_check_with_the_bed_height_unknown(self):
+        rig = self.rig(homed="", position=(0.0, 0.0, 0.0))
+        rig.run()
+        self.assertEqual(rig.machine.pos[:2], [260.0, 260.0])
+        self.assertIsNone(rig.mesh)
+        self.assertIn(NOTHING, rig.messages)
+
+    def test_the_mesh_is_dropped_before_the_first_movement(self):
+        rig = self.rig(homed="", position=(0.0, 0.0, 0.0))
+        seen = []
+
+        def drop(mesh):
+            seen.append(len([e for e in rig.events if e[0] in ("set_position", "z_move", "gcode")]))
+            rig.mesh = mesh
+
+        rig.objects["bed_mesh"] = types.SimpleNamespace(set_mesh=drop)
+        rig.run()
+        self.assertEqual(seen, [0])
+
+    def test_without_a_bed_mesh_section_the_check_runs_as_before(self):
+        rig = Rig(positives=[], light=1.0, homed="xyz")
+        rig.run()
+        self.assertIn(NOTHING, rig.messages)
 
 
 class ParkForTheCameraTests(unittest.TestCase):

@@ -14,6 +14,11 @@ same object) - except while the file DARK_MARK is fresh (module dark-mode-light 
 for that), when EVERY frame is replaced, however bright, so that nothing is judged or counted. A mark
 older than DARK_MAX_AGE blinds nothing. The grey value uses OpenCV's BGR2GRAY weights on a sampled grid of about 160 x 120 pixels.
 
+It also writes the brightness down, every MEASURE_SECONDS, whether the gate is on or off: the mean of the whole frame and
+the median of its lower half (where the plate is; the median is not moved by the white toolhead), of the frame as the
+camera gave it. Only into the service's log: no message to anybody. Why: on 10.12.2026 the camera's picture turned dark
+half way through a print, the AI saw no spaghetti, and nothing said when it happened or how dark it got.
+
 It must never hurt the AI service: any error inside the gate returns the original frame, is logged once, and after
 MAX_ERRORS errors the gate switches itself off for the rest of the process. Nothing is kept between frames.
 
@@ -49,6 +54,7 @@ DEFAULT_CONF = "/etc/q2-algo-gate.conf"
 DARK_MARK = "/tmp/q2_dark_mode"
 DARK_MAX_AGE = 60.0  # seconds; only the age of the file is looked at, never its content
 REFRESH_SECONDS = 30
+MEASURE_SECONDS = 30  # how often the brightness of a frame is written down
 MAX_ERRORS = 20
 SAMPLE_COLUMNS = 160  # the grid has about this many columns: 640 wide -> every 4th pixel, 1920 wide -> every 12th
 
@@ -145,6 +151,7 @@ class Gate(object):
         self._version = settings.version
         self.dark_mark = DARK_MARK
         self._dark_mode = False
+        self.measured = settings.clock()  # when the brightness was last written down
 
     def dark_mode(self):
         """Whether the printer's dark mode asks for blind models now. Logs the beginning and the end."""
@@ -171,6 +178,33 @@ class Gate(object):
             return (114 * blue + 587 * green + 299 * red) / (1000.0 * view.shape[0] * view.shape[1])
         return int(view.sum(dtype=np.int64)) / float(view.size)
 
+    @staticmethod
+    def plate_median(frame):
+        """Median grey value of the lower half of the frame, on the same sampled grid and with the same weights."""
+        step = max(1, max(frame.shape[0], frame.shape[1]) // SAMPLE_COLUMNS)
+        view = frame[frame.shape[0] // 2::step, ::step]
+        if view.ndim == 3 and view.shape[2] in (3, 4):
+            view = view.astype(np.int64)
+            view = (114 * view[..., 0] + 587 * view[..., 1] + 299 * view[..., 2]) / 1000.0
+        return float(np.median(view))
+
+    def record(self, result):
+        """Write the brightness of this frame down if the last line is MEASURE_SECONDS old. Never raises."""
+        try:
+            now = self.settings.clock()
+            if now - self.measured < MEASURE_SECONDS:
+                return
+            ok, frame = result
+            if not ok or not isinstance(frame, np.ndarray):
+                return
+            mean = self.frame_mean(frame)
+            if mean is None:
+                return
+            self.measured = now
+            self.logger.info("q2gate: brightness frame %.0f, plate %.0f", mean, self.plate_median(frame))
+        except Exception:
+            self.measured = self.settings.clock()  # a record is worth no retry on every frame
+
     def apply(self, result, target=None):
         """result is what read() returned, (ok, frame). Returns it unchanged, or with the frame replaced.
         target: the buffer the caller passed to read(), if any (then that buffer is filled instead)."""
@@ -184,6 +218,8 @@ class Gate(object):
                 self._announced = False
             if not self._announced:
                 self._announce()
+            if isinstance(result, tuple) and len(result) == 2:
+                self.record(result)
             if not settings.enabled:
                 return result
             if not isinstance(result, tuple) or len(result) != 2:
