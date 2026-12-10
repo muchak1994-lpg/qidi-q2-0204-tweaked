@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -26,6 +27,32 @@ if "-o" in sys.argv and not os.environ.get("FAKE_CURL_NO_DOWNLOAD"):
     with open(sys.argv[sys.argv.index("-o") + 1], "wb") as f:
         f.write(b"jpg")
 """
+
+
+@unittest.skipIf(sys.platform == "win32", "setsid; run in WSL/Linux")
+class KlipperDoesNotWaitTests(unittest.TestCase):
+    """The owner, 10.12.2026: the head stood still for a moment whenever a message went out in a print. Klipper's
+    gcode_shell_command waits for the command, and no further move is read meanwhile."""
+
+    def test_the_command_returns_at_once_and_the_message_still_goes_out(self):
+        text = (ROOT / "modules" / "phone-notifications" / "files" / "q2_notify.cfg").read_text(encoding="utf-8")
+        command = text.split("[gcode_shell_command q2_notify]", 1)[1].split("command:", 1)[1].split("\n")[0].split()
+        with tempfile.TemporaryDirectory() as tmp:
+            sent = Path(tmp) / "sent"
+            slow = Path(tmp) / "slow.sh"
+            slow.write_bytes(('sleep 2\nprintf "%%s" "$*" > "%s.part"\nmv "%s.part" "%s"\n'
+                              % (sent, sent, sent)).encode("utf-8"))
+            command[-1] = str(slow)
+            began = time.monotonic()
+            proc = subprocess.Popen(command + ["--tsv", "Print 25%"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            while proc.poll() is None and time.monotonic() - began < 10:      # what Klipper does
+                time.sleep(0.05)
+            waited = time.monotonic() - began
+            proc.stdout.close()
+            while not sent.exists() and time.monotonic() - began < 10:
+                time.sleep(0.05)
+            self.assertLess(waited, 1.0)
+            self.assertEqual(sent.read_text(encoding="utf-8"), "--tsv Print 25%")
 
 
 @unittest.skipIf(sys.platform == "win32", "shell script for the printer; run in WSL/Linux")

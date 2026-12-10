@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `phone-notifications`: **a print no longer stops for a moment while a message goes to the phone** (at 25, 50, 75 % and with the maintenance reminders; seen by the owner, 10.12.2026). Klipper waited for the sender; it now runs on its own. Tested on a PC, not yet on the printer.
 - `short-start-purge`: **the purge after a pause is shorter too** (only with the short purge switched on; without it QIDI's 150 mm as before). Same filament: the set amount (e.g. 40 mm). After a load, unload or an empty filament sensor: 80 mm. With a QIDI Box and for an `E=` somebody asks for: unchanged. Tested on a stand-in, not yet on the printer.
 - `ai-fixes`: **a print start no longer cancels itself when a bed mesh is loaded.** With a mesh in force (loaded to look at its graph, say) the plate check's move to the rear corner also asked for a Z move while Z was not homed, and Klipper refused: "M4050 execution failed: Must home axis first", print cancelled (seen on the owner's printer, 10.12.2026). The check now drops the mesh before it moves anything; the file's own start measures a new one. Tested on a stand-in, not repeated on the printer.
 - `algo-app-gate`: **the AI service writes the camera picture's brightness into its log every 30 s** (whole frame and the plate), with no message to anybody. In one print the picture turned dark half way and spaghetti went unseen; nothing said when or how dark.

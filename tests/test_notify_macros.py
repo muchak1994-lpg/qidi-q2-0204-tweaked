@@ -664,7 +664,7 @@ class NotifyMacroTests(unittest.TestCase):
         self.assertIn("UPDATE_DELAYED_GCODE ID=_TWEAKED_NOTIFY_TICK DURATION=15", text)
 
     def test_sender_is_a_shell_command_and_tick_starts_after_boot(self):
-        self.assertEqual(self.cfg["gcode_shell_command q2_notify"]["command"], "sh /home/qidi/q2-notify/q2_notify_send.sh")
+        self.assertEqual(self.cfg["gcode_shell_command q2_notify"]["command"], "setsid -f sh /home/qidi/q2-notify/q2_notify_send.sh")
         self.assertEqual(self.cfg["delayed_gcode _TWEAKED_NOTIFY_TICK"]["initial_duration"], "15")
 
 
