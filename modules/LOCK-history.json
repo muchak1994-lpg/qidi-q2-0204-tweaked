@@ -261,7 +261,8 @@
   "a90f872b88125064fb5e17a15fae113fab3e288e722b06c60afd9eaaec75d54d",
   "b00e944e6024b33597a074c0d64a32ad0a0e5442687ee780fc7eaa52cc545e02",
   "432310a2a0a31bb39605bf60e8885f47bb766016bc75bbc754f77e73d1eafdb6",
-  "bd63dca1703ae4b4c71ff67d336178224d14dbd605f8abd24e2bf94558c15cf2"
+  "bd63dca1703ae4b4c71ff67d336178224d14dbd605f8abd24e2bf94558c15cf2",
+  "35a383e59cf64d2185df5cd26b30a1a27e3c314435bcc3b1ebc85b50241d3408"
  ],
  "/home/qidi/printer_data/config/klipper-macros-qd/q2-drying-idle.cfg": [
   "f41da21824c13dd0a91f53b01b9354589969aaa627df3a647e9815896a0638af",
@@ -309,6 +310,9 @@
   "ad196d3c36d6e9b2dab888654dd5964970fd73dd5a47efe8fc39ad44fb1de177",
   "778a3d672367b0192273d5baa7bfc6b11dd42ad91caf3295f86b269843f9b522",
   "8e6b85c57a07d1fe121e9d58ae7a7724b64a2b66ae639e48bf2aeef0e13c0635"
+ ],
+ "/home/qidi/printer_data/config/klipper-macros-qd/q2_short_purge.cfg": [
+  "528d0b5955aa70b749115cedef3d6d3c74daf48c1df2d8ccd3a7f20076236419"
  ],
  "/home/qidi/printer_data/config/klipper-macros-qd/q2_timelapse_note.cfg": [
   "802f393d9181bb549614eb6682b6fb4bf9726b8370fb40f5e1d5085881eea7d4"

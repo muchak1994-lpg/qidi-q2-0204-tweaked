@@ -74,6 +74,8 @@ class Printer:
         self.saved = dict(saved or {})
         self.filament = True
         self.jam = False
+        self.hot = True
+        self.pushed = []
         self.restart()
 
     def restart(self):
@@ -82,12 +84,17 @@ class Printer:
         self.armed, self.said, self.nozzle = int(found.group(1)) if found else 0, [], []
 
     def status(self):
-        return {"save_variables": {"variables": dict(self.saved)}, SENSOR: {"filament_detected": self.filament}}
+        return {"save_variables": {"variables": dict(self.saved)}, SENSOR: {"filament_detected": self.filament},
+                "extruder": {"can_extrude": self.hot, "target": 220}}
 
     def run(self, line):
         name = line.split()[0]
         params = dict(word.split("=", 1) for word in line.split()[1:] if "=" in word)
-        if name == "M118":
+        if name in ("G90", "G91"):
+            pass
+        elif name == "G1":
+            self.pushed.append(line)
+        elif name == "M118":
             self.said.append(line[5:])
         elif name == "SAVE_VARIABLE":
             self.saved[params["VARIABLE"]] = int(params["VALUE"])
@@ -119,6 +126,13 @@ class Printer:
                 return
             self.armed = 0
             self.call(WATCH, kind="delayed_gcode")
+
+    def resume(self, e=150):
+        """What goes into the chute when a paused print goes on, in mm."""
+        before = len(self.pushed)
+        self.call("_TWEAKED_RESUME_PURGE", {"E": str(e)})
+        added = self.pushed[before:]
+        return int(re.search(r"E(\d+)", added[0]).group(1)) if added else None
 
     def printed(self, hotend=220):
         purge = self.start(hotend)
@@ -307,6 +321,65 @@ class DecisionTests(unittest.TestCase):
 
 
 @unittest.skipIf(jinja2 is None, "jinja2 not installed")
+class ResumeTests(unittest.TestCase):
+    """The owner, 10.12.2026: 150 mm after every pause is far too much. 40 mm with the same filament, 80 mm after
+    a change, QIDI's amount with a Box and for whoever has not switched the short purge on."""
+
+    def paused(self, mm=40, **saved):
+        """A print that has started and is paused."""
+        p = Printer(dict({"q2_short_purge": mm}, **saved))
+        p.start()
+        p.seconds(60)
+        return p
+
+    def test_the_same_filament_gets_the_short_amount(self):
+        p = self.paused()
+        self.assertEqual([p.resume(), p.resume()], [40, 40])
+        self.assertEqual(p.pushed[-1], "G1 E40 F300")
+        self.assertIn("40 mm", p.said[-1])
+
+    def test_a_load_or_unload_in_the_pause_gets_the_full_amount_once(self):
+        p = self.paused()
+        p.call("_TWEAKED_PURGE_FORGET")                # what M603 and M604 call
+        self.assertEqual([p.resume(), p.resume()], [80, 40])
+
+    def test_a_runout_gets_the_full_amount(self):
+        p = self.paused()
+        p.filament = False
+        p.seconds(10)
+        p.filament = True
+        self.assertEqual(p.resume(), 80)
+        self.assertTrue(p.armed)                       # the new filament is watched again
+
+    def test_the_next_start_after_a_change_in_a_pause_is_short(self):
+        p = self.paused()
+        p.call("_TWEAKED_PURGE_FORGET")
+        p.resume()
+        self.assertEqual(p.start(), "40")
+
+    def test_switched_off_it_is_what_qidi_pushes(self):
+        for saved in ({}, {"q2_short_purge": 0}, {"q2_short_purge": 200}):
+            p = Printer(saved)
+            self.assertEqual(p.resume(), 150, saved)
+            self.assertEqual((p.said, p.saved), ([], saved))
+
+    def test_with_a_qidi_box_it_is_what_qidi_pushes(self):
+        p = self.paused(box_count=1)
+        self.assertEqual(p.resume(), 150)
+
+    def test_an_amount_somebody_asked_for_is_left_alone(self):
+        for e in (20, 100, 300):
+            self.assertEqual(self.paused().resume(e), e)
+
+    def test_a_cold_nozzle_gets_nothing_and_remembers_nothing(self):
+        p = self.paused()
+        p.call("_TWEAKED_PURGE_FORGET")
+        p.hot = False
+        self.assertIsNone(p.resume())
+        self.assertEqual(p.saved["q2_purge_known"], 0)
+
+
+@unittest.skipIf(jinja2 is None, "jinja2 not installed")
 class CommandTests(unittest.TestCase):
     def test_switching_on_and_off(self):
         p = Printer()
@@ -372,6 +445,11 @@ class BuiltFileTests(unittest.TestCase):
                 for name in ("PRINT_END", "CANCEL_PRINT"):
                     self.assertNotIn("_TWEAKED_PURGE", macro(text, name), name)
                 self.assertIn("G1 E{purge} F300", macro(text, "CLEAR_NOZZLE"))
+
+    def test_the_resume_goes_through_the_purge_of_this_module(self):
+        prime = macro(built(), "_QIDI_RESUME_PRIME")
+        self.assertIn("_TWEAKED_RESUME_PURGE E={e}", prime)
+        self.assertNotIn("G1  E{e}", prime)
 
     def test_the_other_callers_of_the_purge_keep_the_full_amount(self):
         text = built()
