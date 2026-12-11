@@ -53,6 +53,21 @@ Honestly said:
   byte for byte the image that was written then (`9d2360ba`).
 - Going back to the original firmware has **not** been tested.
 
+### The tool `tools/thr_flash.py` (11.12.2026, NOT YET TRIED on a real toolhead)
+
+Instead of the 13 manual steps: `python tools/thr_flash.py backup|flash|revert|status --host PRINTER`.
+
+- `backup` only reads the toolhead and saves it in `backups\toolhead-<bootloader>-<firmware>\`.
+- `flash` / `revert` do the same, make the fixed (or the original) firmware from your own copy with the two byte
+  changes of the manifest, show what will happen and write only after you type `yes`.
+- The write runs on the printer detached from your SSH connection, so a dropped link or Ctrl+C on the PC does not
+  stop it. Klipper and the screen are started again at the end; when the toolhead cannot be read after a failed
+  write they stay stopped on purpose and the tool tells you.
+- The write itself is Valve Oil's engine (below), unchanged, in `tools/vendor/valveoil-thr`. Our own tests run it
+  against a pretend bootloader with failures (`tests/thr_sim.py`: our model, not proof of the real bootloader).
+- It refuses: a busy printer, firmware or bootloader it does not know, a bootloader without a tested way back.
+- Until it has been used once on a real toolhead (`revert`, then `flash`), the manual steps below stay the tested way.
+
 ### Tools (not part of this project)
 
 - The flashing tool from [Valve Oil](https://github.com/thelegendtubaguy/Valve-Oil) by thelegendtubaguy

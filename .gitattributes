@@ -7,3 +7,5 @@ modules/*/files/** text eol=lf
 tools/*.py text eol=lf
 # The module definitions too: a module's test wants them without CR on Windows as well.
 modules/*/module.json text eol=lf
+# Vendored third-party code: bytes must stay exactly as upstream (hashes are tested).
+tools/vendor/** -text

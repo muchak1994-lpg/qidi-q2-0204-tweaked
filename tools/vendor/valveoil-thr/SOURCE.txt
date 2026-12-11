@@ -1,0 +1,7 @@
+Valve-Oil by thelegendtubaguy - https://github.com/thelegendtubaguy/Valve-Oil
+Commit ffb302997910b0a02ac8a18b6e23274109d208f2 (the version used on the owner's printer on 18.11.2026).
+License: GPL-3.0 (see LICENSE). Files copied byte for byte, NOT modified:
+  scripts/flash_thr_firmware.py   sha256 b68e3032bd22cb441f01648ec20dcfc8fe58cd822f9ae7cb81cca5679d9c6f0b
+  scripts/thr_bootloaders.py      sha256 1169da4cc843d6bf67fa0d11ed8a46d4b0d7f69095ea8d46f007141ab0923918
+  firmware/max4-thr-lis2dw-fifo-v1.json  sha256 8619820de91730a37be0e67dd66d38b2671c01b1b7508a032c5ec11f417cd5e1
+tests/test_thr_vendor.py checks these sums. Our own code around it: tools/thr_flash.py, tools/thr_runner.py.
