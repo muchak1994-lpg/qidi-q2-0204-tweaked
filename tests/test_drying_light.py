@@ -97,6 +97,22 @@ class LightMacroTest(unittest.TestCase):
         for kept in ({"screen": 1}, {"dry": 1}, {"active": True}, {"paused": True}):
             self.assertEqual(render(body, lamp=1.0, **kept), [], kept)
 
+    def test_chamber_zero_is_refused_because_qidi_would_ignore_it_and_the_lamp_must_stay_dark(self):
+        # live 11.12.2026: SET_FILAMENT_DRY ... BED_TEMP=45 CHAMBER_TEMP=0 answers "ok" but QIDI starts nothing
+        body = macro("gcode_macro SET_FILAMENT_DRY")
+        for chamber in ("0", "-5"):
+            with self.assertRaisesRegex(ValueError, "above 0"):
+                render(body, params={"END_TIME": "300", "BED_TEMP": "45", "CHAMBER_TEMP": chamber})
+        with self.assertRaisesRegex(ValueError, "above 0"):  # no CHAMBER_TEMP at all is the same as 0
+            render(body, params={"END_TIME": "300", "BED_TEMP": "45"})
+
+    def test_a_stop_and_a_real_chamber_temperature_are_not_refused(self):
+        body = macro("gcode_macro SET_FILAMENT_DRY")
+        stop = render(body, dry=1, params={"END_TIME": "0", "BED_TEMP": "0", "CHAMBER_TEMP": "0"})
+        self.assertNotIn("_TWEAKED_DRY_LIGHT", stop)
+        start = render(body, params={"END_TIME": "300", "BED_TEMP": "0", "CHAMBER_TEMP": "30"})
+        self.assertEqual(start[-1], "_TWEAKED_DRY_LIGHT")
+
     def test_a_drying_start_lights_the_chamber_a_stop_does_not(self):
         body = macro("gcode_macro SET_FILAMENT_DRY")
         start = render(body, params={"END_TIME": "3600", "BED_TEMP": "70", "CHAMBER_TEMP": "55"})
