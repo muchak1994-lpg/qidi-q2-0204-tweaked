@@ -34,9 +34,12 @@ poprawki Moonrakera i Fluidda, stały MAC Ethernetu, brakujące biblioteki AI ka
 
 ## Zanim zaczniesz
 
-> **Nie używaj aktualizacji online z ekranu.** Wgrywa najnowszy firmware QIDI, którego nie da się cofnąć –
-> stracisz drogę powrotu do 01.01.02.04 i ten projekt. Aktualizuj tylko offline (pendrive) i tylko do 01.01.02.04.
-> Zobacz [docs/RECOVERY.pl.md](docs/RECOVERY.pl.md).
+> **Z zainstalowanym TWEAKED nie rób żadnych aktualizacji QIDI - ani online, ani z pendrive'a.** Aktualizacja
+> nadpisuje konfigurację, więc część zmian znika i drukarka zostaje w połowie przerobiona. Najpierw wróć do
+> pełnego stocku: odinstaluj (niżej) i cofnij opcjonalne jądro oraz firmware głowicy, jeśli je zmieniałeś.
+> Dopiero potem aktualizuj. Nie wchodź wyżej niż 01.01.02.04, jeśli chcesz wrócić do tego projektu: aktualizacja
+> online z ekranu wgrywa najnowszy firmware QIDI, którego nie da się cofnąć. Ponowne wgranie paczki QIDI z
+> pendrive'a, żeby naprawić zepsutą drukarkę, to co innego: [docs/RECOVERY.pl.md](docs/RECOVERY.pl.md).
 
 - Drukarka nic nie robi: nie drukuje, nie jest w pauzie, grzałki wyłączone.
 - Znasz jej adres IP (ekran → ustawienia sieci) i hasło SSH użytkownika `mks`.

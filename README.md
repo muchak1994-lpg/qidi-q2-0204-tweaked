@@ -34,9 +34,12 @@ the missing camera-AI libraries, memory fixes for the AI service (including swap
 
 ## Before you start
 
-> **Do not use the screen's online update.** It installs the newest QIDI firmware, which cannot be
-> downgraded – you would lose the way back to 01.01.02.04 and this project. Use offline (USB) updates only,
-> and only up to 01.01.02.04. See [docs/RECOVERY.md](docs/RECOVERY.md).
+> **With TWEAKED installed, do not install any QIDI update - neither online nor from USB.** An update overwrites
+> the configuration, so part of the changes disappears and the printer is left half modified. Go back to full
+> stock first: uninstall (see below), and undo the optional kernel and toolhead firmware if you changed them.
+> Then update. Do not go above 01.01.02.04 if you want to come back to this project: the screen's online update
+> installs the newest QIDI firmware, which cannot be downgraded. Reinstalling QIDI's package from USB to repair
+> a broken printer is a different thing: [docs/RECOVERY.md](docs/RECOVERY.md).
 
 - The printer is idle: not printing, not paused, heaters off.
 - You know its IP address (screen → network settings) and the SSH password of user `mks`.
