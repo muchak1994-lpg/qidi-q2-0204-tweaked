@@ -7,7 +7,7 @@
 # rest of the print. This drives the lamp itself and changes no setting.
 # A lamp that was already on is left alone. It also stays on if, meanwhile, the printer's own light logic wants it: the
 # screen woke, or a print started or went on (not with the light switched off by
-# hand during a print, and only with the light switch on).
+# hand during a print, only with the light switch on, and never in light mode "Manual").
 # If ON=0 never comes, the lamp goes out after HOLD seconds. No failure here reaches a print.
 
 import logging
@@ -77,6 +77,8 @@ class Q2PhotoLight:
         smart = self.printer.lookup_object('smart_output_pin caselight', None)
         if smart is None or not getattr(smart, 'is_enabled', 0) or getattr(smart, 'q2_lamp_off', False):
             return False
+        if getattr(smart, 'q2_manual', False):
+            return False        # light mode "Manual": nothing would put the lamp out later
         screen, printing = self._now()
         if screen and not screen_was:
             return True

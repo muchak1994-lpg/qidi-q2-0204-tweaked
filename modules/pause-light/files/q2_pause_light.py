@@ -10,7 +10,8 @@
 #
 # The lamp is driven directly, never with SET_PIN: that is the user's own switch. With the light switched off for good (ENABLE_SMART_PIN) the chamber stays dark.
 # Normally the screen answers the wake-up and QIDI's own logic puts the lamp out when the screen sleeps. If no report
-# comes, the lamp goes out after HOLD seconds once the screen is asleep. No failure here reaches a print.
+# comes, the lamp goes out after HOLD seconds once the screen is asleep. In light mode "Manual" the screen wakes and the
+# lamp is left alone. No failure here reaches a print.
 
 import logging
 
@@ -46,6 +47,8 @@ class Q2PauseLight:
         pin = self.printer.lookup_object(PIN, None)
         if pin is None or smart is None or not getattr(smart, 'is_enabled', 0):
             return
+        if getattr(smart, 'q2_manual', False):
+            return                  # light mode "Manual": the button is the user's (and no timer of ours later)
         # A picture that lit the lamp a moment ago must not put it out again.
         photo = self.printer.lookup_object('q2_photo_light', None)
         if photo is not None:
@@ -70,10 +73,10 @@ class Q2PauseLight:
             logging.exception('q2_pause_light: the pause could not light the printer')
 
     def _screen_report(self, event_data):
-        # The screen has said whether it is awake: from here on QIDI's own logic has the lamp.
+        # The screen has said whether it is awake: from here on QIDI's own logic has the lamp - and in light mode "Manual"
+        # (also one chosen during this pause) nobody but the user.
         try:
-            if event_data.get('mode', 1) != 0:
-                self._forget()
+            self._forget()
         except Exception:
             logging.exception('q2_pause_light: screen report')
 

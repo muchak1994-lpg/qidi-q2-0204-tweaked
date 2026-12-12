@@ -17,7 +17,11 @@ What is switched during a print (screen, Fluidd, the print file) holds until tha
   would keep the light.
 - Every end of a print shows the chamber. A screen that never sleeps does not keep a switched-off light on for more
   than LIMIT seconds, after a pause or after the end.
-- Light mode "Manual": the screen has no say, the button rules.
+- Light mode "Manual": the screen has no say, the button rules. A print with the detection on is lit (the models need the
+  light), otherwise it leaves the lamp alone; a resume lights only with the detection on; what is switched during a print
+  holds for that print, and afterwards the lamp is as it was before it.
+- The detection saved on or off (settings page) counts at once, also during a print; in "Manual" switching it on during a
+  print lights the chamber, switching it off hands the lamp back as before the print (not after a click on the light).
 - The phone's tap on an AI alarm window wakes the screen: after TWEAKED_PHONE_TAP that waking lights nothing that was
   switched off.
 - TWEAKED_ALARM_TAP ACTION=resume|cancel (the phone's Continue / Stop of an AI alarm): while the print is paused, the field
@@ -71,8 +75,11 @@ class Q2PrintLight:
     def _q2_forget(self):
         self.q2_lamp_off = False        # switched off during this print
         self.q2_lamp_on = False         # switched on during this print
+        self.q2_by_button = False       # the light button was the last to choose the lamp in this print
         self.q2_user_ai_off = False     # the detection switched off by itself during this print
         self.q2_said = set()
+        self.q2_before = None           # "Manual": the lamp before this print (0./1.), to give back at its end
+        self.q2_check_lamp = None       # "Manual": the lamp before the plate check, not yet given back
         self.q2_borrowed = False        # the plate check looks into a switched-off chamber
         self.q2_looking = False         # woken by a touch: a look into a switched-off chamber
         self.q2_phone_tap = False       # the next waking of the screen comes from the phone
@@ -88,6 +95,47 @@ class Q2PrintLight:
         key, values = self.gcode.mux_commands['SET_PIN']
         self.q2_orig_set_pin = values[self.short_name]
         values[self.short_name] = self._q2_cmd_set_pin
+        self.q2_orig_save = self.gcode.register_command('SAVE_VARIABLE', None)
+        if self.q2_orig_save is not None:
+            self.gcode.register_command('SAVE_VARIABLE', self._q2_cmd_save, desc="Save arbitrary variables to disk")
+
+    # -- the saved detection setting ------------------------------------------
+    def _q2_cmd_save(self, gcmd):
+        self.q2_orig_save(gcmd)
+        try:
+            if gcmd.get('VARIABLE') == 'enable_noodle_detection':
+                self._q2_detection_saved()
+        except Exception:
+            logging.exception("q2_print_light: SAVE_VARIABLE hook")
+
+    def _q2_detection_saved(self):
+        # QIDI's AI service follows the saved setting at once, Klipper's record of it was read only at its start: a report
+        # of a detection switched on since then was dropped.
+        saved = self._q2_saved('enable_noodle_detection')
+        ai = self.printer.lookup_object('ai_func_manager', None)
+        if ai is not None:
+            for cfg in ai.ai_configs.values():
+                if cfg.get('save_key') == 'enable_noodle_detection':
+                    cfg['enabled'] = saved
+        if not (self.q2_manual and self._q2_in_print()):
+            return
+        if saved:
+            self._q2_light_for_detection()
+        else:
+            self._q2_lamp_back()
+
+    def _q2_lamp_back(self):
+        # "Manual", the detection switched off in the settings: the lamp it needed goes back to what it was.
+        if self.q2_by_button or self.q2_before is None:
+            return
+        if self.q2_check_lamp is not None:
+            self.q2_check_lamp = self.q2_before             # the plate check still looks: its end gives this back
+            return
+        self.is_active = bool(self.q2_before)
+        photo = self.printer.lookup_object('q2_photo_light', None)
+        if self.q2_before or getattr(photo, 'held', None) is None:     # a picture that holds the lamp gives it back
+            self._q2_take_from_picture()
+            self._q2_lamp(self.q2_before)
 
     # -- the light button -----------------------------------------------------
     def _q2_cmd_set_pin(self, gcmd):
@@ -99,10 +147,13 @@ class Q2PrintLight:
 
     def _q2_switched(self, on):
         self._q2_drop_timer()
+        self._q2_take_from_picture()
         self.q2_phone_tap = self.q2_borrowed = False        # the button has the last word, also over the plate check
+        self.q2_check_lamp = None
         if not self._q2_in_print():
             self.q2_lamp_off = False
             return
+        self.q2_by_button = True
         if on:
             if self.q2_lamp_off and self.q2_user_ai_off:
                 self._q2_say('stays', "Light on. Spaghetti detection stays off for this print.")
@@ -130,7 +181,10 @@ class Q2PrintLight:
             elif not self._q2_saved('enable_noodle_detection'):
                 self.gcode.respond_info("Spaghetti detection is switched off in the printer settings.")
             elif value:
+                self._q2_take_from_picture()
                 self.q2_user_ai_off = False
+                if self.q2_lamp_off:
+                    self.q2_by_button = False       # a dark chamber lit for the detection, not by the light button
                 self.q2_lamp_off, self.q2_lamp_on = False, True
                 self._q2_drop_timer()
                 self.is_active = True
@@ -197,10 +251,19 @@ class Q2PrintLight:
         if new_status == 'printing' and old_status not in PRINT:
             self._q2_drop_timer()
             self._q2_forget()
-            return False
+            self.q2_before = self._q2_lamp_now()
+            if not self.q2_manual:
+                return False
+            self._q2_light_for_detection()
+            return True
         if old_status in PRINT and new_status not in PRINT:
             self._q2_end(new_status)
             return False
+        if self.q2_manual:
+            if new_status == 'printing':
+                self._q2_check_over()               # a check that waited for the user is answered
+                self._q2_light_for_detection()
+            return True                             # "Manual": a pause touches nothing, QIDI's rules neither
         if new_status == 'paused' and self.q2_lamp_off:
             self._q2_drop_timer()
             self._q2_start_timer(self._q2_pause_over)
@@ -220,6 +283,7 @@ class Q2PrintLight:
     def q2_auto_light(self, dark=True):
         """The plate check starts: no switching of the user. True: the chamber was switched off, the light is only borrowed."""
         self.q2_borrowed = self.q2_lamp_off
+        self.q2_check_lamp = self._q2_lamp_now() if self.q2_manual else None
         if dark:
             self._q2_lamp(1)
         return self.q2_borrowed
@@ -230,23 +294,53 @@ class Q2PrintLight:
         borrowed, self.q2_borrowed = self.q2_borrowed, False
         if held or self._q2_state() != 'printing':
             return
-        if self.q2_lamp_off:
+        if self.q2_manual:
+            self._q2_check_over()
+            self._q2_light_for_detection()      # whatever was read before: the start's light may still wait behind moves
+        elif self.q2_lamp_off:
             if borrowed and not self.q2_looking:
                 self._q2_lamp(0)
-        elif self.q2_screen is False and not self.q2_manual and self.is_enabled:
+        elif self.q2_screen is False and self.is_enabled:
             self.is_active = self._q2_stays_lit()
             self._q2_lamp(1 if self.is_active else 0)
 
     # -- helpers --------------------------------------------------------------
     def _q2_end(self, new_status):
-        was_off = self.q2_lamp_off
+        was_off, before = self.q2_lamp_off, self.q2_before
         self._q2_drop_timer()
         self._q2_forget()
+        if self.q2_manual and before is not None:
+            self._q2_take_from_picture()                    # its "off" must not come after this
+            self._q2_lamp(before)
         if new_status == 'error':
             self.gcode.respond_info('q2_wake_screen')       # QIDI's screen wakes by itself only at the other ends
         if was_off and self.is_enabled and not self.q2_manual and self.q2_screen is not False:
             self._q2_lamp(1)                                # a sleeping screen lights it when it wakes
             self._q2_start_timer(self._q2_end_over)
+
+    def _q2_lamp_now(self):
+        """The lamp as it stands for the user: what only a picture holds is dark."""
+        photo = self.printer.lookup_object('q2_photo_light', None)
+        if getattr(photo, 'held', None) is not None:
+            return 0.
+        return 1. if self.outputpin.get_status(0.).get('value', 0.) > 0 else 0.
+
+    def _q2_take_from_picture(self):
+        photo = self.printer.lookup_object('q2_photo_light', None)
+        if photo is not None:
+            photo.keep()
+
+    def _q2_check_over(self):
+        lamp, self.q2_check_lamp = self.q2_check_lamp, None
+        if lamp is not None:
+            self._q2_lamp(lamp)
+
+    def _q2_light_for_detection(self):
+        wanted = not (self.q2_lamp_off or self.q2_user_ai_off) and self._q2_saved('enable_noodle_detection')
+        if self.is_enabled and wanted:
+            self._q2_take_from_picture()
+            self.is_active = True
+            self._q2_lamp(1)
 
     def _q2_state(self):
         ps = self.printer.lookup_object('print_stats', None)

@@ -46,14 +46,18 @@ def macro(name):
 
 
 def render(body, enable=1, lamp=0.0, screen=0, dry=None, active=False, paused=False, z=200.0, idle="Ready",
-           params=None, led_mode=1):
+           params=None, led_mode=1, saved=-1, heating=False):
     body = "\n".join(line.split("#")[0].rstrip() for line in body.split("\n"))
     env = jinja2.Environment("{%", "%}", "{", "}")
     printer = {"smart_output_pin caselight": {"enable": enable}, "output_pin caselight": {"value": lamp},
                "gcode_macro SMART_STATUS": {"ui_screen_active": screen, "led_mode": led_mode},
                "multi_color_controller": {"drying": {} if dry is None else {"extra": {"dry_state": dry}}},
                "virtual_sdcard": {"is_active": active}, "pause_resume": {"is_paused": paused},
-               "toolhead": {"position": {"z": z}, "homed_axes": ""}, "idle_timeout": {"state": idle}}
+               "toolhead": {"position": {"z": z}, "homed_axes": ""}, "idle_timeout": {"state": idle},
+               "heater_bed": {"target": 45.0 if heating else 0.0},
+               "heater_generic chamber": {"target": 45.0 if heating else 0.0},
+               "gcode_macro _Q2_DRY_IDLE": {"active": int(active or saved >= 0), "timeout": 0, "lamp": saved},
+               "configfile": {"settings": {"idle_timeout": {"timeout": 300}}}}
 
     def raise_error(message):
         raise ValueError(message)
@@ -132,6 +136,36 @@ class LightMacroTest(unittest.TestCase):
                         start.index("_TWEAKED_DRY_LIGHT"))
         stop = render(body, dry=1, params={"END_TIME": "0", "BED_TEMP": "0", "CHAMBER_TEMP": "0"})
         self.assertNotIn("_TWEAKED_DRY_LIGHT", stop)
+
+
+@unittest.skipIf(jinja2 is None, "jinja2 not installed")
+class ManualModeTest(unittest.TestCase):
+    """Light mode "Manual" (the owner, 12.12.2026): a drying does not light the chamber, and what is switched during it
+    holds for that drying only."""
+    START = {"END_TIME": "3600", "BED_TEMP": "70", "CHAMBER_TEMP": "55"}
+    STORE = "SET_GCODE_VARIABLE MACRO=_Q2_DRY_IDLE VARIABLE=lamp VALUE=%d"
+
+    def test_a_start_lights_nothing(self):
+        self.assertEqual(render(macro("gcode_macro _TWEAKED_DRY_LIGHT"), led_mode=0), [])
+
+    def test_a_start_remembers_the_lamp_and_only_in_manual_mode(self):
+        body = macro("gcode_macro SET_FILAMENT_DRY")
+        for lamp in (0.0, 1.0):
+            self.assertIn(self.STORE % lamp, render(body, params=self.START, led_mode=0, lamp=lamp))
+        self.assertIn(self.STORE % -1, render(body, params=self.START, led_mode=1, lamp=1.0))
+
+    def test_the_end_gives_the_lamp_back(self):
+        body = macro("gcode_macro _QIDI_DRY_IDLE_SYNC")
+        for saved in (0, 1):
+            out = render(body, led_mode=0, saved=saved, dry=0)
+            self.assertIn("SET_PIN PIN=caselight VALUE=%d" % saved, out)
+            self.assertIn(self.STORE % -1, out)
+
+    def test_nothing_is_given_back_while_it_runs_in_auto_mode_or_without_a_mark(self):
+        body = macro("gcode_macro _QIDI_DRY_IDLE_SYNC")
+        for kw in ({"led_mode": 0, "saved": 0, "dry": 1, "heating": True}, {"led_mode": 1, "saved": 0, "dry": 0},
+                   {"led_mode": 0, "active": True, "dry": 0}):
+            self.assertFalse([l for l in render(body, **kw) if "caselight" in l], kw)
 
 
 class UpgradeTest(unittest.TestCase):

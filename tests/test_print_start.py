@@ -150,12 +150,32 @@ class PrintStartTests(unittest.TestCase):
         self.look()                                                        # it is still running: Klipper only asks
         self.assertGreaterEqual(self.senders[0].polled, 1)
 
-    def test_one_message_for_a_print_however_often_it_is_paused(self):
+    def titles(self):
+        return [c[0][2] for c in self.calls]
+
+    def test_one_start_message_for_a_print_and_one_for_every_resume(self):
         self.look("printing", "a.gcode")
-        for state in ("printing", "paused", "paused", "printing", "paused", "printing"):
+        for state in ("printing", "paused", "paused", "printing", "paused", "printing", "printing"):
             self.look(state)
-        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.titles(), ["Print started", "Print resumed", "Print resumed"])
         self.assertEqual(self.status()["job"], 1)
+
+    def test_the_resume_message_names_the_print_offers_a_picture_and_brings_none(self):
+        # the owner, 12.12.2026: to be sure that the print really goes on; the lamp flashes only if a picture is asked for
+        self.look("printing", "a.gcode")
+        self.look("paused")
+        self.look("printing")
+        args, kw = self.calls[-1]
+        self.assertEqual(args, ["sh", SENDER_ON_PRINTER, "Print resumed", "a.gcode", "--prio", "3",
+                                "--action", "Get a photo=photo"])
+        self.assertEqual(kw["stdout"], subprocess.DEVNULL)
+
+    def test_a_print_ended_from_its_pause_is_not_announced_as_resumed(self):
+        self.look("printing", "a.gcode")
+        self.look("paused")
+        self.look("cancelled")
+        self.look("standby", "")
+        self.assertEqual(self.titles(), ["Print started"])
 
     def test_every_new_print_gets_its_own_message(self):
         self.look("printing", "a.gcode")
@@ -173,16 +193,17 @@ class PrintStartTests(unittest.TestCase):
     def test_a_print_first_seen_paused_counts_once(self):
         self.look("paused", "a.gcode")
         self.look("printing")
-        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.titles(), ["Print started", "Print resumed"])
 
     def test_going_on_after_a_power_cut_is_the_same_print(self):
         # QIDI's resume starts the file again; its "Print started" went out before the power cut. The macros still follow it.
         self.printer.objects["virtual_sdcard"]._printer_off_power_resume = lambda: None
         self.look("printing", "a.gcode")
         self.printer.objects["virtual_sdcard"]._printer_off_power_resume = None
+        self.assertEqual(self.calls, [])
         self.look("paused")
         self.look("printing")
-        self.assertEqual(self.calls, [])
+        self.assertEqual(self.titles(), ["Print resumed"])
         self.assertEqual(self.status(), {"job": 1, "name": "a.gcode"})
 
     def test_a_name_that_would_break_the_macros_is_cleaned(self):

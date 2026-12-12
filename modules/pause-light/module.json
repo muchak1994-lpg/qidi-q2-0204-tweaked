@@ -3,7 +3,7 @@
  "group": "Printing and movement",
  "short": "A pause lights the screen and chamber",
  "order": 149,
- "title": "Every pause wakes the printer screen and lights the chamber until the screen sleeps; a resume lights it at once",
+ "title": "Every pause wakes the printer screen and lights the chamber until the screen sleeps, a resume lights it at once (light mode Manual: the screen wakes, the lamp is left alone)",
  "files": {
   "/home/qidi/klipper/klippy/extras/q2_pause_light.py": {
    "source": "files/q2_pause_light.py"

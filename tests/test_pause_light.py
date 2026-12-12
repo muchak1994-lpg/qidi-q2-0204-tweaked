@@ -129,12 +129,14 @@ class PauseTest(unittest.TestCase):
         rig.run(3600)
         self.assertTrue(rig.lit)                                                 # the fallback is gone
 
-    def test_a_report_that_is_not_the_screens_own_changes_nothing(self):
-        rig = Rig()
+    def test_switched_to_manual_in_the_pause_the_lamp_is_left_alone(self):
+        # the screen was awake at the pause (no report of a waking), then the light mode was set to "Manual"
+        rig = Rig(screen=1)
         rig.paused()
-        rig.screen_reports(0, mode=0)
-        rig.run(700)
-        self.assertFalse(rig.lit)
+        rig.screen_reports(1, mode=0)
+        rig.p.screen = 0
+        rig.run(3600)
+        self.assertTrue(rig.lit)                                                 # no timer of ours puts it out
 
     def test_a_print_that_goes_on_keeps_its_light(self):
         rig = Rig()
@@ -200,6 +202,28 @@ class ResumeTest(unittest.TestCase):
         rig.p.print_state = "paused"
         rig.resume_asked()
         rig.run(700)
+        self.assertFalse(rig.lit)
+
+
+class ManualModeTest(unittest.TestCase):
+    """Light mode "Manual": the button is the user's, neither a pause nor a resume touches the lamp (owner, 12.12.2026)."""
+
+    def test_a_pause_wakes_the_screen_and_leaves_the_lamp_as_it_is(self):
+        for lamp in (0.0, 1.0):
+            with self.subTest(lamp=lamp):
+                rig = Rig(lamp=lamp)
+                rig.p.smart.q2_manual = True
+                rig.paused()
+                self.assertEqual(rig.said, ["q2_wake_screen"])
+                self.assertEqual(rig.p.pin.value, lamp)
+                rig.run(3600)
+                self.assertEqual(rig.p.pin.value, lamp)             # no timer of ours puts it out later
+
+    def test_a_resume_leaves_it_as_it_is(self):
+        rig = Rig()
+        rig.p.smart.q2_manual = True
+        rig.p.print_state = "paused"
+        rig.resume_asked()
         self.assertFalse(rig.lit)
 
 

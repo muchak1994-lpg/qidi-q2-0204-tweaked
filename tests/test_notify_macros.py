@@ -194,6 +194,20 @@ class NotifyMacroTests(unittest.TestCase):
         self.assertNotIn("TWEAKED_PHOTO_LIGHT ON=1", self.all_gcode)
         self.assertFalse([l for l in self.all_gcode if "LIGHT_OFF" in l])
 
+    def test_in_manual_mode_the_end_picture_waits_for_the_print_to_give_the_lamp_back(self):
+        # the print hands the lamp back at its end (q2_print_light): the lamp is read when the picture asks for it
+        self.printer["gcode_macro SMART_STATUS"] = {"led_mode": 0}
+        self.printer["output_pin caselight"] = {"value": 1.0}                # not handed back yet
+        self.begin(1, 0.0, 60)
+        self.run_tick()
+        self.all_gcode.clear()
+        self.printer["print_stats"].update(state="complete", print_duration=3600)
+        self.run_tick()
+        g = self.all_gcode
+        self.assertLess(g.index("M400"), g.index("TWEAKED_PHOTO_LIGHT ON=1"))
+        self.assertTrue(any(l.startswith("G4 P") for l in g))
+        self.assertIn("UPDATE_DELAYED_GCODE ID=_TWEAKED_NOTIFY_LIGHT_OFF DURATION=15", g)
+
     def test_light_is_not_touched_by_other_messages(self):
         self.begin(1, 0.0, 60)
         self.run_tick()

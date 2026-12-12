@@ -8,6 +8,7 @@
 # This object looks at print_stats 4 times a second, which needs no G-code queue. For a new print it starts the sender in
 # the background (never waiting for it) and tells the macros: printer.q2_print_start.job (counts the prints since Klipper
 # started) and .name (the macros need both when a print is cancelled before their tick has seen it).
+# It also says "Print resumed" when a paused print goes on: the same watch, so that a short pause is not missed.
 # It only reads; it changes nothing on the printer, and no failure here reaches the print.
 
 import logging
@@ -24,6 +25,7 @@ class Q2PrintStart:
         self.reactor = self.printer.get_reactor()
         self.popen = subprocess.Popen
         self.running = False    # a print was running or paused at the last look
+        self.paused = False     # it was paused at the last look
         self.job = 0
         self.name = ''
         self.senders = []
@@ -48,6 +50,10 @@ class Q2PrintStart:
         self.senders = [s for s in self.senders if s.poll() is None]   # collects the ones that have ended
         stats = self.printer.lookup_object('print_stats').get_status(eventtime)
         was, self.running = self.running, stats['state'] in ('printing', 'paused')
+        was_paused, self.paused = self.paused, stats['state'] == 'paused'
+        if was_paused and stats['state'] == 'printing':
+            self._send('Print resumed', self.name)      # the print really goes on: after the resume's preparation
+            return
         if was or not self.running:
             return              # nothing new: a pause and its end are the same print
         name = str(stats['filename'] or '').split('/')[-1]   # as the macros do
@@ -57,9 +63,11 @@ class Q2PrintStart:
         if getattr(sdcard, '_printer_off_power_resume', None) is not None:
             return              # going on after a power cut: this print was announced before
         # The sender (sh + curl, with time limits) replaces the two tokens with the layer count and the slicer's estimate.
+        self._send('Print started', self.name + '\n@@LAYERS@@\n@@EST:0@@')
+
+    def _send(self, title, text):
         self.senders.append(self.popen(
-            ['sh', SEND, 'Print started', self.name + '\n@@LAYERS@@\n@@EST:0@@', '--prio', '3',
-             '--action', 'Get a photo=photo'],
+            ['sh', SEND, title, text, '--prio', '3', '--action', 'Get a photo=photo'],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
     def get_status(self, eventtime):

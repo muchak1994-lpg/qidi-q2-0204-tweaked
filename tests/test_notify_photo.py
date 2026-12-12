@@ -163,6 +163,18 @@ class PhotoLightTest(unittest.TestCase):
         lamp.off()
         self.assertTrue(lamp.lit)
 
+    def test_in_light_mode_manual_the_lamp_is_always_given_back(self):
+        # Nothing would put it out later: in "Manual" a sleeping screen leaves the lamp alone (owner, 12.12.2026).
+        for screen, before, after in ((1, "complete", "complete"), (0, "paused", "printing")):
+            with self.subTest(screen=screen, after=after):
+                lamp = Lamp()
+                lamp.p.smart.q2_manual = True
+                lamp.p.print_state = before
+                lamp.on()
+                lamp.p.screen, lamp.p.print_state = screen, after
+                lamp.off()
+                self.assertFalse(lamp.lit)
+
     def test_a_screen_that_woke_with_the_light_switch_off_still_goes_dark(self):
         lamp = Lamp()
         lamp.p.smart.is_enabled = 0

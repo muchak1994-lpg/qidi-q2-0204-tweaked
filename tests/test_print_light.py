@@ -57,14 +57,17 @@ class Rig:
         self.reactor, self.pin = Timers(), Pin()
         self.pin.value = lamp
         self.ps = Obj(state=state)
-        self.ai = Obj(_foreign_check_sd=None)
+        self.ai = Obj(_foreign_check_sd=None,
+                      ai_configs={"noodle": {"save_key": "enable_noodle_detection", "enabled": noodle},
+                                  "foreign": {"save_key": "enable_pre_print_model_check", "enabled": plate}})
         self.saved = {"enable_noodle_detection": noodle, "enable_pre_print_model_check": plate}
-        objects = {"print_stats": self.ps, "ai_func_manager": self.ai}
+        objects = self.objects = {"print_stats": self.ps, "ai_func_manager": self.ai}
         printer = Obj(lookup_object=lambda name, default=None: objects.get(name, default),
                       get_reactor=lambda: self.reactor, add_object=self.added.__setitem__)
         gcode = Obj(mux_commands={"SET_PIN": ("PIN", {"caselight": lambda g: self.pin._set_pin(0, g.value)})},
                     respond_info=self.said.append,
-                    register_command=lambda name, func, **kw: self.commands.__setitem__(name, func))
+                    register_command=self._register)
+        self.commands["SAVE_VARIABLE"] = self._save
 
         class Smart(module.Q2PrintLight):
             pass
@@ -75,6 +78,21 @@ class Rig:
         s.toolhead = Obj(register_lookahead_callback=lambda f: f(1.0))
         s.q2_init()
         s.q2_hook_set_pin()
+
+    def _register(self, name, func, **kw):          # as Klipper's: None takes a command out and returns it
+        if func is None:
+            return self.commands.pop(name, None)
+        if name in self.commands:
+            raise RuntimeError("gcode command %s already registered" % name)
+        self.commands[name] = func
+
+    def _save(self, gcmd):
+        self.saved[gcmd.get("VARIABLE")] = int(gcmd.get("VALUE"))
+
+    def setting(self, value, name="enable_noodle_detection"):   # SAVE_VARIABLE: what the settings page does
+        cmd = Cmd(value)
+        cmd.get = lambda key, *a: {"VARIABLE": name, "VALUE": str(value)}[key]
+        self.commands["SAVE_VARIABLE"](cmd)
 
     def button(self, value):                    # SET_PIN PIN=caselight: screen, LED_ON/LED_OFF, Fluidd, a print file
         self.smart.gcode.mux_commands["SET_PIN"][1]["caselight"](Cmd(value))
@@ -492,6 +510,295 @@ class StartAndEndTest(unittest.TestCase):
         rig.button(0)
         rig.state("complete")
         self.assertFalse(rig.lit)
+
+
+class Photo:
+    """q2_photo_light as far as the light of a print cares: who holds the lamp."""
+    def __init__(self, held=None):
+        self.held, self.kept = held, 0
+
+    def keep(self):
+        self.held, self.kept = None, self.kept + 1
+
+
+def manual(state="standby", noodle=1, plate=0, lamp=0.0, photo=None):
+    rig = Rig(state=state, noodle=noodle, plate=plate, lamp=lamp)
+    rig.screen(0, mode=0)                       # the screen says "Manual" seconds after every start of Klipper
+    if photo is not None:
+        rig.objects["q2_photo_light"] = photo
+    return rig
+
+
+class ManualModePrintTest(unittest.TestCase):
+    """Light mode "Manual" (the owner, 12.12.2026): the detection needs the chamber lit; what is switched during a print
+    holds for that print; afterwards the lamp is as it was before."""
+
+    def test_with_the_detection_on_the_print_is_lit_and_the_lamp_goes_back_afterwards(self):
+        for before in (0.0, 1.0):
+            for end in ("complete", "cancelled", "error", "standby"):
+                with self.subTest(before=before, end=end):
+                    rig = manual(lamp=before)
+                    rig.state("printing")
+                    self.assertTrue(rig.lit)
+                    rig.state(end)
+                    self.assertEqual(rig.pin.value, before)
+                    rig.run(3600)
+                    self.assertEqual(rig.pin.value, before)
+
+    def test_with_the_detection_off_the_print_leaves_the_lamp_alone(self):
+        for plate in (0, 1):                    # the plate check borrows its light by itself
+            with self.subTest(plate=plate):
+                rig = manual(noodle=0, plate=plate)
+                rig.state("printing")
+                self.assertFalse(rig.lit)
+                rig.state("paused")
+                rig.state("printing")
+                self.assertFalse(rig.lit)
+                rig.state("complete")
+                self.assertFalse(rig.lit)
+
+    def test_a_pause_and_a_resume_keep_what_was_switched(self):
+        rig = manual()
+        rig.state("printing")
+        rig.spaghetti(0)
+        rig.button(0)
+        rig.state("paused")
+        rig.state("printing")
+        rig.run(3600)
+        self.assertFalse(rig.lit)
+        rig.state("paused")
+        rig.button(1)
+        rig.state("printing")
+        self.assertTrue(rig.lit)
+        self.assertTrue(rig.blind)              # switched off by itself: the lamp does not bring it back
+
+    def test_a_resume_with_the_detection_on_lights(self):
+        rig = manual()
+        rig.state("printing")
+        rig.state("paused")
+        rig.pin.value = 0.0                     # something else put it out without the button
+        rig.state("printing")
+        self.assertTrue(rig.lit)
+
+    def test_whatever_was_switched_the_end_gives_back_the_lamp_of_before(self):
+        for before, pressed in ((0.0, 1), (1.0, 0)):
+            with self.subTest(before=before):
+                rig = manual(noodle=0, lamp=before)
+                rig.state("printing")
+                rig.button(pressed)
+                self.assertEqual(rig.pin.value, pressed)
+                rig.state("complete")
+                self.assertEqual(rig.pin.value, before)
+
+    def test_the_detection_switched_off_leaves_the_lamp_on_until_the_end(self):
+        rig = manual()
+        rig.state("printing")
+        rig.spaghetti(0)
+        self.assertTrue(rig.lit)
+        rig.state("complete")
+        self.assertFalse(rig.lit)
+
+    def test_a_lamp_that_a_picture_holds_at_the_start_was_dark_before(self):
+        photo = Photo(held=(False, False))
+        rig = manual(lamp=1.0, photo=photo)
+        rig.state("printing")
+        self.assertIsNone(photo.held)           # not the picture's any more: the print wants it
+        rig.state("complete")
+        self.assertFalse(rig.lit)
+
+    def test_the_users_button_the_switch_and_the_end_take_the_lamp_from_a_picture(self):
+        photo = Photo()
+        rig = manual(photo=photo)
+        rig.state("printing")
+        for act in (lambda: rig.button(1), lambda: rig.spaghetti(1), lambda: rig.state("complete")):
+            photo.held, before = (False, True), photo.kept
+            act()
+            self.assertEqual((photo.held, photo.kept > before), (None, True))
+
+    def test_the_plate_check_gives_its_light_back(self):
+        for noodle in (0, 1):
+            with self.subTest(noodle=noodle):
+                rig = manual(noodle=noodle, plate=1)
+                rig.state("printing")
+                rig.smart.q2_auto_light()
+                self.assertTrue(rig.lit)
+                rig.smart.q2_after_check()
+                self.assertEqual(rig.lit, bool(noodle))
+
+    def test_a_check_that_waits_for_the_user_keeps_the_plate_lit_until_the_print_goes_on(self):
+        rig = manual(noodle=0, plate=1)
+        rig.state("printing")
+        rig.smart.q2_auto_light()
+        rig.state("paused")
+        rig.smart.q2_after_check(held=True)
+        self.assertTrue(rig.lit)
+        rig.state("printing")
+        self.assertFalse(rig.lit)
+
+    def test_a_lamp_the_user_switched_during_the_check_is_not_taken_back(self):
+        rig = manual(noodle=0, plate=1)
+        rig.state("printing")
+        rig.smart.q2_auto_light()
+        rig.button(1)
+        rig.smart.q2_after_check()
+        self.assertTrue(rig.lit)
+
+    def test_a_lamp_still_waiting_behind_moves_is_not_lost_to_the_plate_check(self):
+        # Klipper switches the pin behind the moves that are queued: at the check the light of the start may not be on yet.
+        rig = manual(noodle=1, plate=1)
+        queued = []
+        rig.smart.toolhead = Obj(register_lookahead_callback=queued.append)
+        rig.state("printing")
+        rig.smart.q2_auto_light()
+        rig.smart.q2_after_check()
+        for callback in queued:
+            callback(1.0)
+        self.assertTrue(rig.lit)
+
+    def test_with_the_light_switch_off_a_start_lights_nothing(self):
+        rig = manual()
+        rig.smart.is_enabled = 0
+        rig.state("printing")
+        self.assertFalse(rig.lit)
+
+    def test_switched_to_auto_during_the_print_the_end_is_the_printers_own(self):
+        rig = manual()
+        rig.state("printing")
+        rig.screen(1, mode=1)
+        rig.state("complete")
+        self.assertTrue(rig.lit)
+
+
+class SettingDuringPrintTest(unittest.TestCase):
+    """The detection switched in the settings while a print runs (the owner, 12.12.2026): Klipper takes it at once
+    (QIDI reads it only when it starts), and in "Manual" switching it on lights the chamber, switching it off hands the lamp
+    back as it was before the print - unless the light button was clicked during this print."""
+
+    def test_klipper_takes_the_setting_at_once_in_both_light_modes(self):
+        for mode in (0, 1):
+            with self.subTest(mode=mode):
+                rig = Rig(noodle=0)
+                rig.screen(1, mode=mode)
+                rig.setting(1)
+                self.assertEqual(rig.ai.ai_configs["noodle"]["enabled"], 1)
+                self.assertEqual(rig.saved["enable_noodle_detection"], 1)
+                rig.setting(0)
+                self.assertEqual(rig.ai.ai_configs["noodle"]["enabled"], 0)
+
+    def test_in_manual_mode_it_lights_and_hands_the_lamp_back(self):
+        rig = manual(noodle=0)
+        rig.state("printing")
+        self.assertFalse(rig.lit)
+        rig.setting(1)
+        self.assertTrue(rig.lit)
+        self.assertEqual(rig.switch, {"available": 1, "on": 1})
+        rig.setting(0)
+        self.assertFalse(rig.lit)                   # dark before the print: dark again
+        rig.state("complete")
+        self.assertFalse(rig.lit)
+
+    def test_switched_off_the_lamp_goes_back_to_what_it_was_before_the_print(self):
+        for before in (0.0, 1.0):
+            for state in ("printing", "paused"):
+                with self.subTest(before=before, state=state):
+                    rig = manual(lamp=before)
+                    rig.state("printing")
+                    self.assertTrue(rig.lit)
+                    rig.state(state)
+                    rig.setting(0)
+                    self.assertEqual(rig.lit, bool(before))
+
+    def test_a_click_on_the_light_button_in_this_print_wins(self):
+        rig = manual()
+        rig.state("printing")
+        rig.button(0)
+        rig.button(1)
+        rig.setting(0)
+        self.assertTrue(rig.lit)
+        rig = manual(lamp=1.0)
+        rig.state("printing")
+        rig.button(0)
+        rig.setting(0)
+        self.assertFalse(rig.lit)
+
+    def test_the_spaghetti_switch_is_no_click_on_the_light_button(self):
+        rig = manual()
+        rig.state("printing")
+        rig.button(0)
+        rig.spaghetti(1)                            # it lit the chamber, for the detection
+        rig.setting(0)
+        self.assertFalse(rig.lit)
+
+    def test_a_click_still_wins_after_the_spaghetti_switch_went_off_and_on(self):
+        rig = manual()
+        rig.state("printing")
+        rig.button(1)
+        rig.spaghetti(0)
+        rig.spaghetti(1)                            # the chamber was lit already: the click still holds
+        rig.setting(0)
+        self.assertTrue(rig.lit)
+
+    def test_a_click_of_an_earlier_print_is_forgotten(self):
+        rig = manual()
+        rig.state("printing")
+        rig.button(1)
+        rig.state("complete")
+        rig.state("printing")
+        rig.setting(0)
+        self.assertFalse(rig.lit)
+
+    def test_switched_off_during_the_plate_check_the_lamp_goes_back_after_it(self):
+        rig = manual(plate=1)
+        rig.state("printing")
+        rig.smart.q2_auto_light()
+        rig.setting(0)
+        self.assertTrue(rig.lit)                    # the check still looks
+        rig.smart.q2_after_check()
+        self.assertFalse(rig.lit)
+
+    def test_a_picture_that_holds_the_lamp_is_not_darkened(self):
+        rig = manual()
+        rig.state("printing")
+        rig.objects["q2_photo_light"] = Photo(held=object())
+        rig.pin.value = 1.0
+        rig.setting(0)
+        self.assertTrue(rig.lit)                    # the picture itself gives it back
+
+    def test_not_outside_a_print_and_not_for_other_variables(self):
+        rig = manual(noodle=0)
+        rig.setting(1)
+        self.assertFalse(rig.lit)
+        rig = manual(noodle=0)
+        rig.state("printing")
+        rig.setting(1, "enable_pre_print_model_check")
+        rig.setting(1, "beep")
+        self.assertFalse(rig.lit)
+
+    def test_a_print_whose_lamp_was_switched_off_stays_dark_and_blind(self):
+        rig = manual(noodle=0)
+        rig.state("printing")
+        rig.button(0)
+        rig.setting(1)
+        self.assertFalse(rig.lit)
+        self.assertTrue(rig.blind)
+
+    def test_in_auto_mode_the_lamp_is_not_touched(self):
+        rig = Rig(noodle=0, lamp=0.0)
+        rig.screen(0)
+        rig.setting(1)
+        self.assertFalse(rig.lit)
+        rig = Rig()
+        rig.screen(1)
+        rig.setting(0)
+        self.assertTrue(rig.lit)
+
+    def test_saving_works_even_if_our_part_fails(self):
+        rig = manual(noodle=0)
+        rig.state("printing")
+        rig.objects["ai_func_manager"] = Obj(ai_configs=None)
+        with self.assertLogs(level="ERROR"):
+            rig.setting(1)
+        self.assertEqual(rig.saved["enable_noodle_detection"], 1)
 
 
 class AutomationTest(unittest.TestCase):
