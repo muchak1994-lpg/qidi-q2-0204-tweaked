@@ -38,7 +38,7 @@
  "heater-comm-loss-message": "564f15b6d8f5e82eff02494e6aa44384fcb123987298ce9ce255834c059805a6",
  "homing-trsync": "b0589468aeb1ad2fdaa75ecbdd2ceff75bd6d78d9593eb7e15865a4095c95fac",
  "hotend-fan-hysteresis": "9271389386d48e64afe3da545a18bb0a0ec0a0433f5ee5c812272ac183bf8206",
- "idle-timeout-drying": "6a1a00280979175c004b8bd1a83c4e8274fbe8af7137d0f610a60365d1bb725c",
+ "idle-timeout-drying": "c3d60b79152434b373fda6e65f0d12e2ddb5cf3ac7d1f62cc9f27ff84eb4fc46",
  "journal-retention": "56c1f6190f91c398ce58cc049ef48fb48cbc4f4fefdcb75110e892c9adb8c5e4",
  "kernel-v6": "f377f7e0be6b0c4bb6ec341cea47a0ee5ca874c925b50e700c3bf1731eb0d3c2",
  "klipper-priority": "80159923d7d27fc9ed9f9f2f40ea6d94b3935eea1ee4bc79cf80c6999c3cb0ad",

@@ -29,7 +29,7 @@ CFG = ROOT / "modules" / "idle-timeout-drying" / "files" / "q2-drying-idle.cfg"
 JS = ROOT / "modules" / "fluidd-drying-button" / "files" / "q2-drying.js"
 ON = ["SET_PIN PIN=caselight VALUE=1"]
 PREPARE_LIGHT = "_TWEAKED_DRY_LIGHT QUIET=1"
-QUIET = ["RESPOND TYPE=command MSG=q2_quiet_wake"]
+QUIET = ["SMART_STATUS SCREEN=1", "RESPOND TYPE=command MSG=q2_quiet_wake"]
 
 
 def module(ident):
@@ -74,7 +74,7 @@ class WiringTest(unittest.TestCase):
     def test_the_screen_program_listens_for_the_word_the_macro_sends(self):
         edits = module("screen-drying-autoshow")["files"]["/home/qidi/QIDI_Client/bin/qidiclient"]["byte_edits"]
         self.assertTrue(any(b"q2_quiet_wake\0" in bytes.fromhex(new) for _, _, new in edits))
-        self.assertIn("RESPOND TYPE=command MSG=q2_quiet_wake", macro("gcode_macro TWEAKED_QUIET_WAKE"))
+        self.assertIn("RESPOND TYPE=command MSG=q2_quiet_wake", macro("gcode_macro _TWEAKED_DRY_LIGHT"))
 
     def test_no_timer_of_ours_switches_the_light_off(self):
         # the owner, 12.12.2026: the lamp goes out with the screen (QIDI's own rule), our 10-minute timer is gone
@@ -97,18 +97,16 @@ class LightMacroTest(unittest.TestCase):
     def test_with_the_light_switch_off_nothing_happens(self):
         self.assertEqual(render(macro("gcode_macro _TWEAKED_DRY_LIGHT"), enable=0), [])
 
-    def test_the_preparation_also_tells_the_sleeping_screen_it_is_awake_a_start_does_not(self):
+    def test_the_preparation_reports_the_screen_awake_and_lights_nothing_itself(self):
+        # the owner, 12.12.2026: no timer and no lamp command of ours - QIDI lights on the report and darkens on sleep
         body = macro("gcode_macro _TWEAKED_DRY_LIGHT")
-        self.assertEqual(render(body, params={"QUIET": "1"}), ON + ["TWEAKED_QUIET_WAKE"])
-        self.assertEqual(render(body), ON)
-        self.assertEqual(render(body, lamp=1.0, params={"QUIET": "1"}), [])  # a lamp somebody else lit is left alone
-        self.assertEqual(render(body, enable=0, params={"QUIET": "1"}), [])
+        for state in ({}, {"screen": 1}, {"lamp": 1.0}):  # a second preparation keeps the quiet screen awake
+            self.assertEqual(render(body, params={"QUIET": "1"}, **state), QUIET, state)
 
-    def test_the_quiet_wake_is_sent_only_to_a_sleeping_screen_with_qidis_smart_lamp(self):
-        body = macro("gcode_macro TWEAKED_QUIET_WAKE")
-        self.assertEqual(render(body), QUIET)
-        self.assertEqual(render(body, screen=1), [])
-        self.assertEqual(render(body, led_mode=0), [])  # manual mode: QIDI would never put the lamp out again
+    def test_the_preparation_reports_nothing_in_manual_mode_or_with_the_light_switched_off(self):
+        body = macro("gcode_macro _TWEAKED_DRY_LIGHT")
+        self.assertEqual(render(body, led_mode=0, params={"QUIET": "1"}), [])
+        self.assertEqual(render(body, enable=0, params={"QUIET": "1"}), [])
 
     def test_chamber_zero_is_refused_because_qidi_would_ignore_it_and_the_lamp_must_stay_dark(self):
         # live 11.12.2026: SET_FILAMENT_DRY ... BED_TEMP=45 CHAMBER_TEMP=0 answers "ok" but QIDI starts nothing
