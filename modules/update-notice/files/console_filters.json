@@ -12,11 +12,12 @@
   "id": "tweaked-smart-status-echo",
   "name": "Hide screen and light status",
   "type": "expression",
-  "value": "SMART_STATUS MODE=|SMART_STATUS state updated|// Light sync:|q2_wake_screen",
+  "value": "SMART_STATUS MODE=|SMART_STATUS state updated|// Light sync:|q2_wake_screen|q2_quiet_wake",
   "was": [
    "SMART_STATUS MODE=",
    "$ SMART_STATUS",
-   "SMART_STATUS MODE=|SMART_STATUS state updated|// Light sync:"
+   "SMART_STATUS MODE=|SMART_STATUS state updated|// Light sync:",
+   "SMART_STATUS MODE=|SMART_STATUS state updated|// Light sync:|q2_wake_screen"
   ],
   "merged": [
    {

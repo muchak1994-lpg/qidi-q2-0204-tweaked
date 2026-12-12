@@ -48,6 +48,19 @@ class RealModulesTest(unittest.TestCase):
         names = [m["short"] for m in mods]
         self.assertEqual(sorted(names), sorted(set(names)), "two modules with one name")
 
+    def test_no_two_modules_patch_the_same_bytes_of_a_program(self):
+        # a module whose bytes another one overwrites is no longer recognised on the printer: the updater calls the
+        # program unknown and every later update needs the computer
+        taken = {}
+        for m in build.load_modules():
+            for path, spec in m.get("files", {}).items():
+                for offset, old, _ in spec.get("byte_edits", []):
+                    end = offset + len(old) // 2
+                    for start, stop, other in taken.get(path, []):
+                        self.assertFalse(other != m["id"] and offset < stop and start < end,
+                                         "%s and %s patch the same bytes at %d" % (other, m["id"], max(offset, start)))
+                    taken.setdefault(path, []).append((offset, end, m["id"]))
+
     def test_every_committed_version_of_a_byte_patch_is_still_known(self):
         """A printer with an earlier version of a patch has the module: the window says "changed", not "new", and an
         optional module is kept. So a changed patch keeps its earlier versions in "previous"."""

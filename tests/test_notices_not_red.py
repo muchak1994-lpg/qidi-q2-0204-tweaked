@@ -101,6 +101,18 @@ class ReleasedFilterListTest(unittest.TestCase):
         self.assertTrue(re.search(new["value"], "// q2_wake_screen"))
         self.assertFalse(new["enabled"])   # a switch the user turned off stays off
 
+    def test_the_screen_filter_also_hides_the_quiet_wake_word_and_the_released_value_learns_it(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import console_filters
+        released = "SMART_STATUS MODE=|SMART_STATUS state updated|// Light sync:|q2_wake_screen"
+        saved = [{"id": "tweaked-smart-status-echo", "enabled": True, "name": "Hide screen and light status",
+                  "type": "expression", "value": released}]
+        wanted = shipped()
+        self.assertTrue(console_filters.outdated(saved, wanted))
+        new = {f["id"]: f for f in console_filters.merged(json.dumps(saved), wanted)}["tweaked-smart-status-echo"]
+        for line in ("// q2_quiet_wake", "RESPOND TYPE=command MSG=q2_quiet_wake", "// q2_wake_screen"):
+            self.assertTrue(re.search(new["value"], line), line)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,8 +27,9 @@ from test_notify_macros import sections, dedent  # noqa: E402
 MACROS = "/home/qidi/printer_data/config/klipper-macros-qd/gcode_macro.cfg"
 CFG = ROOT / "modules" / "idle-timeout-drying" / "files" / "q2-drying-idle.cfg"
 JS = ROOT / "modules" / "fluidd-drying-button" / "files" / "q2-drying.js"
-ON = ["SET_PIN PIN=caselight VALUE=1", "UPDATE_DELAYED_GCODE ID=_TWEAKED_DRY_LIGHT_OFF DURATION=600"]
-OFF = ["SET_PIN PIN=caselight VALUE=0"]
+ON = ["SET_PIN PIN=caselight VALUE=1"]
+PREPARE_LIGHT = "_TWEAKED_DRY_LIGHT QUIET=1"
+QUIET = ["RESPOND TYPE=command MSG=q2_quiet_wake"]
 
 
 def module(ident):
@@ -45,11 +46,11 @@ def macro(name):
 
 
 def render(body, enable=1, lamp=0.0, screen=0, dry=None, active=False, paused=False, z=200.0, idle="Ready",
-           params=None):
+           params=None, led_mode=1):
     body = "\n".join(line.split("#")[0].rstrip() for line in body.split("\n"))
     env = jinja2.Environment("{%", "%}", "{", "}")
     printer = {"smart_output_pin caselight": {"enable": enable}, "output_pin caselight": {"value": lamp},
-               "gcode_macro SMART_STATUS": {"ui_screen_active": screen},
+               "gcode_macro SMART_STATUS": {"ui_screen_active": screen, "led_mode": led_mode},
                "multi_color_controller": {"drying": {} if dry is None else {"extra": {"dry_state": dry}}},
                "virtual_sdcard": {"is_active": active}, "pause_resume": {"is_paused": paused},
                "toolhead": {"position": {"z": z}, "homed_axes": ""}, "idle_timeout": {"state": idle}}
@@ -65,10 +66,19 @@ def render(body, enable=1, lamp=0.0, screen=0, dry=None, active=False, paused=Fa
 class WiringTest(unittest.TestCase):
     def test_the_preparation_lights_the_chamber_before_anything_moves(self):
         lines = [line.strip() for line in prepare().split("\n")]
-        self.assertIn("_TWEAKED_DRY_LIGHT", lines)
-        self.assertLess(lines.index("_TWEAKED_DRY_LIGHT"), lines.index("G28"))
+        self.assertIn(PREPARE_LIGHT, lines)
+        self.assertLess(lines.index(PREPARE_LIGHT), lines.index("G28"))
         refusal = max(n for n, line in enumerate(lines) if "action_raise_error" in line)
-        self.assertGreater(lines.index("_TWEAKED_DRY_LIGHT"), refusal)
+        self.assertGreater(lines.index(PREPARE_LIGHT), refusal)
+
+    def test_the_screen_program_listens_for_the_word_the_macro_sends(self):
+        edits = module("screen-drying-autoshow")["files"]["/home/qidi/QIDI_Client/bin/qidiclient"]["byte_edits"]
+        self.assertTrue(any(b"q2_quiet_wake\0" in bytes.fromhex(new) for _, _, new in edits))
+        self.assertIn("RESPOND TYPE=command MSG=q2_quiet_wake", macro("gcode_macro TWEAKED_QUIET_WAKE"))
+
+    def test_no_timer_of_ours_switches_the_light_off(self):
+        # the owner, 12.12.2026: the lamp goes out with the screen (QIDI's own rule), our 10-minute timer is gone
+        self.assertNotIn("_TWEAKED_DRY_LIGHT_OFF", CFG.read_text(encoding="utf-8"))
 
     def test_the_fluidd_button_does_not_wake_the_printer_screen(self):
         source = JS.read_text(encoding="utf-8")
@@ -78,24 +88,27 @@ class WiringTest(unittest.TestCase):
 
 @unittest.skipIf(jinja2 is None, "jinja2 not installed")
 class LightMacroTest(unittest.TestCase):
-    def test_a_dark_chamber_gets_light_and_an_off_timer(self):
+    def test_a_dark_chamber_gets_light(self):
         self.assertEqual(render(macro("gcode_macro _TWEAKED_DRY_LIGHT")), ON)
 
-    def test_a_light_that_is_on_already_is_left_alone_and_gets_no_timer(self):
+    def test_a_light_that_is_on_already_is_left_alone(self):
         self.assertEqual(render(macro("gcode_macro _TWEAKED_DRY_LIGHT"), lamp=1.0), [])
 
     def test_with_the_light_switch_off_nothing_happens(self):
         self.assertEqual(render(macro("gcode_macro _TWEAKED_DRY_LIGHT"), enable=0), [])
 
-    def test_the_timer_switches_off_when_the_screen_sleeps_and_nothing_runs(self):
-        body = macro("delayed_gcode _TWEAKED_DRY_LIGHT_OFF")
-        self.assertEqual(render(body, lamp=1.0), OFF)
-        self.assertEqual(render(body, lamp=1.0, dry=0), OFF)
+    def test_the_preparation_also_tells_the_sleeping_screen_it_is_awake_a_start_does_not(self):
+        body = macro("gcode_macro _TWEAKED_DRY_LIGHT")
+        self.assertEqual(render(body, params={"QUIET": "1"}), ON + ["TWEAKED_QUIET_WAKE"])
+        self.assertEqual(render(body), ON)
+        self.assertEqual(render(body, lamp=1.0, params={"QUIET": "1"}), [])  # a lamp somebody else lit is left alone
+        self.assertEqual(render(body, enable=0, params={"QUIET": "1"}), [])
 
-    def test_the_timer_leaves_the_light_alone_otherwise(self):
-        body = macro("delayed_gcode _TWEAKED_DRY_LIGHT_OFF")
-        for kept in ({"screen": 1}, {"dry": 1}, {"active": True}, {"paused": True}):
-            self.assertEqual(render(body, lamp=1.0, **kept), [], kept)
+    def test_the_quiet_wake_is_sent_only_to_a_sleeping_screen_with_qidis_smart_lamp(self):
+        body = macro("gcode_macro TWEAKED_QUIET_WAKE")
+        self.assertEqual(render(body), QUIET)
+        self.assertEqual(render(body, screen=1), [])
+        self.assertEqual(render(body, led_mode=0), [])  # manual mode: QIDI would never put the lamp out again
 
     def test_chamber_zero_is_refused_because_qidi_would_ignore_it_and_the_lamp_must_stay_dark(self):
         # live 11.12.2026: SET_FILAMENT_DRY ... BED_TEMP=45 CHAMBER_TEMP=0 answers "ok" but QIDI starts nothing
@@ -139,6 +152,11 @@ class UpgradeTest(unittest.TestCase):
         spec = self.MODS[0]["files"][MACROS]
         released = [e for e in spec["previous"] if "Filament drying is already running" in e[0][1]
                     and "_TWEAKED_DRY_LIGHT" not in e[0][1]]
+        lit = [e for e in spec["previous"] if "    _TWEAKED_DRY_LIGHT\n" in e[0][1]]
+        self.assertEqual(len(lit), 1)
+        for eol in ("\n", "\r\n"):
+            back = install.strip_config_edits(self.apply(self.qidi(eol), lit[0]), self.MODS, MACROS)
+            self.assertEqual(back, self.qidi(eol))
         self.assertEqual(len(released), 1)
         for eol in ("\n", "\r\n"):
             back = install.strip_config_edits(self.apply(self.qidi(eol), released[0]), self.MODS, MACROS)
