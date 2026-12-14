@@ -28,16 +28,16 @@ class LoopTest(unittest.TestCase):
 
     def test_the_optional_loop_never_asks_about_the_kernel(self):
         asked, rounds = [], []
-        args = SimpleNamespace(skip=[], notify="no")
-        install.optional_modules(install.select([]), args, True,
+        args = SimpleNamespace(notify="no")
+        install.optional_modules(install.select(), args, True,
                                  lambda q: asked.append(q) or False, lambda sel: rounds.append(sel) or True,
                                  lambda: None, lambda mode: False)
         self.assertFalse([q for q in asked if "kernel" in q.lower()], asked)
         self.assertEqual(rounds, [])
 
     def test_asking_yes_to_everything_still_does_not_select_the_kernel_card(self):
-        args = SimpleNamespace(skip=[], notify="no")
-        sel = install.optional_modules(install.select([]), args, True, lambda q: True, lambda s: True,
+        args = SimpleNamespace(notify="no")
+        sel = install.optional_modules(install.select(), args, True, lambda q: True, lambda s: True,
                                        lambda: None, lambda mode: False)
         self.assertNotIn("kernel-v6", [m["id"] for m in sel])
 

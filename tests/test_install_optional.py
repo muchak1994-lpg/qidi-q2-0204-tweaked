@@ -5,12 +5,16 @@
 
 Run:  python tests/test_install_optional.py
 """
+import contextlib
+import io
+import re
 import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
 import build  # noqa: E402
 import install  # noqa: E402
 
@@ -28,12 +32,29 @@ class DefaultSetTests(unittest.TestCase):
         self.assertEqual(sorted(OPTIONAL), ["phone-notifications"])
 
     def test_the_screen_window_the_ai_service_modules_and_the_log_come_with_every_install(self):
-        selected = {m["id"] for m in install.select([])}
+        selected = {m["id"] for m in install.select()}
         for mid in ("printer-screen-view", "printer-screen-touch", "algo-app-gate", "algo-app-malloc",
                     "algo-app-stream-decrypt", "journal-retention",
                     "start-keep-xy"):   # the owner, 3.12.2026: part of every install
             self.assertIn(mid, selected)
-        self.assertNotIn("start-keep-xy", {m["id"] for m in install.select(["start-keep-xy"])})   # --skip still leaves it out
+
+
+class NoPickingTest(unittest.TestCase):
+    """The owner, 14.12.2026: all or nothing. Only the big separate steps are choices (phone messages, Tailscale,
+    toolhead, kernel)."""
+
+    def test_no_module_can_be_left_out(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            install.main(["plan", "--host", "192.0.2.1", "--skip", "cut-away-from-front"])
+        self.assertIn("--skip", err.getvalue())
+
+    def test_nothing_the_user_reads_still_offers_it(self):
+        files = [ROOT / "README.md", ROOT / "README.pl.md"] + sorted((ROOT / "docs").glob("*.md")) \
+            + sorted((ROOT / "modules").glob("*/module.json")) + [ROOT / "tools" / "install.py"]
+        offered = [f.relative_to(ROOT).as_posix() for f in files
+                   if re.search(r"--skip(?![-\w])", f.read_text(encoding="utf-8"))]
+        self.assertEqual(offered, [])
 
 
 class Recorder:
@@ -61,9 +82,9 @@ class Recorder:
         return self.notify and mode != "no"
 
 
-def run(rec, interactive=True, skip=(), notify="ask", extra=()):
-    args = SimpleNamespace(skip=list(skip), notify=notify)
-    selected = install.select(list(skip), list(extra))
+def run(rec, interactive=True, notify="ask", extra=()):
+    args = SimpleNamespace(notify=notify)
+    selected = install.select(list(extra))
     return install.optional_modules(selected, args, interactive, rec.ask, rec.round, rec.notify_fn, rec.wanted)
 
 
@@ -126,11 +147,8 @@ class OptionalStepTest(unittest.TestCase):
         run(rec, interactive=False, notify="yes")
         self.assertIn(("wanted", "yes"), rec.log)
 
-    def test_skipped_and_already_selected_modules_are_not_asked(self):
+    def test_already_selected_modules_are_not_asked(self):
         first = [m for m in ASKABLE if m != "phone-notifications"][0]
-        rec = Recorder()
-        run(rec, skip=[first])
-        self.assertNotIn(first, [x for k, x in rec.log if k == "ask"])
         rec = Recorder()
         run(rec, extra=[first])
         self.assertNotIn(first, [x for k, x in rec.log if k == "ask"])

@@ -5,7 +5,8 @@
 # QIDI shows its alarm window only on the printer's screen. This object opens the same choice in Fluidd, "Stop Printing" /
 # "Continue Printing", when a print is paused shortly after the AI raised an alarm. A click presses that button on the
 # printer's screen (q2_alarm_press.sh), so the window there is closed too. Nothing is ever answered without a click. The
-# window goes away by itself when the print was answered somewhere else (screen, phone).
+# window stays until the print leaves the pause - by this click (a resume heats and purges first) or by an answer
+# somewhere else (screen, phone). After the click its text says "... sent" with one button to send it again.
 #
 # The AI stores "foreign=N status=1" (or noodle=) in qdc_ai_error_code for a moment only and overwrites it with
 # "status=0" within seconds (printer, 01.12.2026), so it is looked at 4 times a second.
@@ -58,6 +59,15 @@ class Q2AlarmWindow:
         self._say('prompt_show')
         self.shown = True
 
+    def _sent(self, action):
+        # A resume heats and purges before the print leaves the pause: say that the click went through.
+        label = 'Continue' if action == 'CONTINUE' else 'Stop'
+        self._say('prompt_end')
+        self._say('prompt_begin %s sent' % label)
+        self._say('prompt_text %s sent. The printer is getting ready - this window closes by itself.' % label)
+        self._say('prompt_footer_button Send again|TWEAKED_ALARM_ANSWER ACTION=%s|secondary' % action)
+        self._say('prompt_show')
+
     def _look(self, eventtime):
         saved = self.printer.lookup_object('save_variables', None)
         text = str(getattr(saved, 'qdc_ai_error_code', '') or '')
@@ -91,7 +101,9 @@ class Q2AlarmWindow:
             self._close()
             gcmd.respond_info('No AI alarm is waiting for an answer. Nothing was done')
             return
-        self._close()
+        if self.child is not None and self.child.poll() is None:
+            return              # the press of the last click is still on its way
+        self._sent(str(gcmd.get('ACTION')).upper())
         # In the background: the script waits for the screen and must not hold up Klipper.
         self.child = self.popen(['sh', PRESS, word], close_fds=True, start_new_session=True,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

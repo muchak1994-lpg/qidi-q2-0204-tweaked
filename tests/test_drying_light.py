@@ -161,6 +161,14 @@ class ManualModeTest(unittest.TestCase):
             self.assertIn("SET_PIN PIN=caselight VALUE=%d" % saved, out)
             self.assertIn(self.STORE % -1, out)
 
+    def test_a_drying_that_ends_during_a_print_leaves_the_lamp_to_the_print(self):
+        # AG2 240, 14.12.2026: SET_PIN looked like a click on the light button and switched spaghetti detection off
+        body = macro("gcode_macro _QIDI_DRY_IDLE_SYNC")
+        for state in ({"active": True}, {"paused": True}):
+            out = "\n".join(render(body, led_mode=0, lamp=1.0, saved=0, dry=0, **state))
+            self.assertNotIn("SET_PIN", out, state)
+            self.assertIn("VARIABLE=lamp VALUE=-1", out, state)
+
     def test_nothing_is_given_back_while_it_runs_in_auto_mode_or_without_a_mark(self):
         body = macro("gcode_macro _QIDI_DRY_IDLE_SYNC")
         for kw in ({"led_mode": 0, "saved": 0, "dry": 1, "heating": True}, {"led_mode": 1, "saved": 0, "dry": 0},

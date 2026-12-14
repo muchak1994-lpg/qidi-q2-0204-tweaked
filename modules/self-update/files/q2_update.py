@@ -962,7 +962,9 @@ def tell_phone(text, script=PHONE_SEND):
     """How an install ended, on the phone too (module phone-notifications, when it is there). Never raises."""
     try:
         if os.path.isfile(script):
-            subprocess.run(["sh", script, "Tweaked update", text, "--prio", "3"], stdout=subprocess.DEVNULL,
+            # The script belongs to the user qidi: never run it with this service's root rights.
+            as_qidi = ["runuser", "-u", "qidi", "--"] if getattr(os, "geteuid", lambda: -1)() == 0 else []
+            subprocess.run(as_qidi + ["sh", script, "Tweaked update", text, "--prio", "3"], stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=30)
     except Exception:
         pass

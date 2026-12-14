@@ -402,6 +402,12 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(p.saved["q2_short_purge"], 40, value)
             self.assertTrue(p.said)
 
+    def test_the_suggested_amount_is_heavy_enough_to_drop(self):
+        # the author's printer, 12.12.2026: 40 mm dropped late and was dragged by the head
+        text = new_file()
+        self.assertIn("Switch it on with TWEAKED_SHORT_PURGE MM=60", text)
+        self.assertNotIn("MM=40", text)
+
     def test_without_a_value_it_only_says_how_it_is(self):
         for saved, word in (({}, "off"), ({"q2_short_purge": 30}, "30 mm")):
             p = Printer(saved)

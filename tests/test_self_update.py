@@ -1102,6 +1102,15 @@ class Pieces(unittest.TestCase):
                          ["Tweaked update stopped: nothing was changed"])
         self.assertEqual(len(self.serve_once("apply", RuntimeError("boom"))), 1)
 
+    def test_the_sender_script_does_not_run_with_root_rights(self):
+        # AG2 240: the service is root, the script belongs to the user qidi - whoever can change it would get root
+        for uid, start in ((0, ["runuser", "-u", "qidi", "--", "sh"]), (1000, ["sh"])):
+            with mock.patch.object(q2u.os, "geteuid", lambda: uid, create=True), \
+                    mock.patch.object(q2u.os.path, "isfile", lambda path: True), \
+                    mock.patch.object(q2u.subprocess, "run") as run:
+                q2u.tell_phone("done", script="/x/send.sh")
+            self.assertEqual(run.call_args[0][0][:len(start) + 1], start + ["/x/send.sh"], uid)
+
     def test_a_check_alone_sends_nothing_to_the_phone(self):
         self.assertEqual(self.serve_once("check", None), [])
 
@@ -1133,7 +1142,7 @@ class Pieces(unittest.TestCase):
             self.assertTrue((MOD / item["source"]).is_file(), item["source"])
             self.assertNotIn(b"\r", build.source_bytes(dict(mod, _dir=MOD), item),
                              "%s must reach the printer with LF line ends" % item["source"])
-        self.assertEqual(mod["default"], True)  # on for everyone (owner, 02.12); --skip self-update leaves it out
+        self.assertEqual(mod["default"], True)  # on for everyone (owner, 02.12)
         self.assertIn("question", mod)
 
     def test_the_files_the_module_puts_on_the_printer_are_enough_to_run(self):

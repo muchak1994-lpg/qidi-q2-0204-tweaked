@@ -3,7 +3,7 @@
  "group": "Printing and movement",
  "short": "Shorter purge: start and resume (off until set)",
  "order": 126,
- "title": "Print start and resume: shorter nozzle purge while the filament has not been changed (does nothing until switched on with TWEAKED_SHORT_PURGE MM=40)",
+ "title": "Print start and resume: shorter nozzle purge while the filament has not been changed (does nothing until switched on with TWEAKED_SHORT_PURGE MM=60)",
  "files": {
   "/home/qidi/printer_data/config/klipper-macros-qd/gcode_macro.cfg": {
    "base": "printer",

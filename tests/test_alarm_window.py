@@ -188,20 +188,30 @@ class WindowTests(unittest.TestCase):
         self.look()
         self.assertEqual(self.closed(), before + 1)
 
-    def test_a_click_closes_the_window_and_presses_that_button_once(self):
+    def test_the_window_stays_until_the_print_goes_on_and_can_be_clicked_again(self):
+        # AG2 241 + the owner, 14.12.2026: closed at the click, a screen that did not react left no way to repeat it.
+        # A resume heats and purges first, so the window goes only when the print leaves the pause.
         for action, word in (("CONTINUE", "resume"), ("STOP", "cancel")):
             self.setUp()
             self.alarm()
             before = self.closed()
             self.answer(action)
-            self.answer(action)
-            self.assertEqual(self.closed(), before + 1)
-            self.assertEqual(len(self.started), 1)
-            self.assertEqual(self.started[0][0], "sh")
-            self.assertEqual(Path(self.started[0][1]).name, "q2_alarm_press.sh")
-            self.assertEqual(self.started[0][2], word)
             self.look()
-            self.assertEqual(self.opened(), 1, "not shown again for the answered alarm")
+            text = "\n".join(self.lines())
+            after = text[text.rindex("// action:prompt_begin"):]   # the window that stands there now
+            self.assertIn("%s sent" % ("Continue" if word == "resume" else "Stop"), after)
+            self.assertIn("closes by itself", after)
+            self.assertIn("prompt_footer_button Send again|TWEAKED_ALARM_ANSWER ACTION=%s" % action, after)
+            self.assertNotIn("Stop Printing|", after)
+            self.assertNotIn("Continue Printing|", after)
+            self.answer(action)
+            before = self.closed()
+            self.assertEqual([Path(a[1]).name for a in self.started], ["q2_alarm_press.sh"] * 2)
+            self.assertEqual([a[2] for a in self.started], [word] * 2)
+            self.printer.stats.state = "printing" if word == "resume" else "cancelled"
+            self.look()
+            self.assertEqual(self.closed(), before + 1)
+            self.assertEqual(self.opened(), 3, "the alarm, and one new text for each click")
 
     def test_a_click_without_a_waiting_alarm_does_nothing(self):
         self.printer.stats.state = "paused"
@@ -236,12 +246,6 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(meta["restart"], ["klipper"])
         self.assertIn("[q2_alarm_window]", (FILES / "q2_alarm_window.cfg").read_text(encoding="utf-8"))
         self.assertNotIn("_TWEAKED_NOTIFY", EXTRA.read_text(encoding="utf-8") + PRESS.read_text(encoding="utf-8"))
-
-    def test_the_buttons_are_pressed_at_the_same_places_as_from_the_phone(self):
-        for text in ("resume) fx=0.6667", "*) fx=0.3333", '\\"y\\": 0.7353'):
-            self.assertIn(text, LISTEN.read_text(encoding="utf-8"))
-            self.assertIn(text, PRESS.read_text(encoding="utf-8"))
-
 
 FAKE_CURL = r"""#!/usr/bin/env python3
 import json, os, sys
@@ -292,10 +296,9 @@ class PressTests(unittest.TestCase):
             (d / "curl.py").write_text(FAKE_CURL)
             (d / "state").write_text(state)
             (d / "screen").write_text(screen)
-            env = dict(os.environ, Q2_ALARM_CURL="python3 %s" % (d / "curl.py"), Q2_ALARM_STEP="0",
-                       Q2_ALARM_WAIT_TRIES="3", FAKE_LOG=str(d / "log"), FAKE_STATE=str(d / "state"),
-                       FAKE_SCREEN=str(d / "screen"), FAKE_TOUCH=touch, FAKE_TAP=tap,
-                       Q2_ALARM_TAP_TRIES="3")
+            env = dict(os.environ, Q2_ALARM_CURL="python3 %s" % (d / "curl.py"),
+                       FAKE_LOG=str(d / "log"), FAKE_STATE=str(d / "state"),
+                       FAKE_SCREEN=str(d / "screen"), FAKE_TOUCH=touch, FAKE_TAP=tap)
             r = subprocess.run(["sh", str(PRESS), word], env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(r.returncode, 0, r.stderr)
             return [json.loads(l) for l in (d / "log").read_text().splitlines()] if (d / "log").exists() else []
@@ -304,38 +307,15 @@ class PressTests(unittest.TestCase):
     def of(calls, key):
         return [c[key] for c in calls if key in c]
 
-    def test_the_screen_program_presses_its_own_button_first_and_nothing_touches_the_screen(self):
+    def test_the_button_is_pressed_once_by_the_screen_program_and_nothing_else_happens(self):
+        # The owner, 14.12.2026: a resume that heats and purges stays "paused" for long, a second step after a
+        # few seconds lit the screen and pressed again. So: one press, no touch, no direct command.
         for word in ("resume", "cancel"):
-            calls = self.press(word, screen="0", tap="acts")
-            self.assertEqual(self.of(calls, "script"), ["TWEAKED_ALARM_TAP ACTION=%s" % word])
-            self.assertEqual(self.of(calls, "touch"), [])
-            self.assertEqual(self.of(calls, "post"), [])
-
-    def test_no_answer_from_the_screen_program_goes_on_with_the_touch(self):
-        for tap in ("ignores", "missing"):
-            calls = self.press("cancel", tap=tap)
-            self.assertEqual(self.of(calls, "script")[0], "TWEAKED_ALARM_TAP ACTION=cancel")
-            self.assertEqual(self.of(calls, "touch"), ["arm", "tap", "disarm"])
-
-    def test_awake_screen_one_tap_on_the_asked_button(self):
-        for word, x in (("resume", 0.6667), ("cancel", 0.3333)):
-            calls = self.press(word)
-            self.assertEqual(self.of(calls, "touch"), ["arm", "tap", "disarm"])
-            self.assertEqual(json.loads([c for c in calls if c.get("touch") == "tap"][0]["body"]), {"x": x, "y": 0.7353})
-            self.assertEqual(self.of(calls, "post"), [])
-
-    def test_dark_screen_wakes_then_the_button_and_the_light_is_told(self):
-        calls = self.press("resume", screen="0", touch="dark_first")
-        self.assertEqual(self.of(calls, "touch"), ["arm", "tap", "tap", "disarm"])
-        self.assertEqual(self.of(calls, "script"), ["TWEAKED_ALARM_TAP ACTION=resume", "TWEAKED_PHONE_TAP ON=1"])
-
-    def test_without_the_touch_service_the_print_is_answered_directly(self):
-        calls = self.press("cancel", touch="missing")
-        self.assertEqual(self.of(calls, "post"), ["cancel"])
-
-    def test_a_screen_that_ignores_the_tap_ends_with_the_direct_answer(self):
-        calls = self.press("resume", touch="ignores")
-        self.assertEqual(self.of(calls, "post"), ["resume"])
+            for tap in ("acts", "ignores", "missing"):
+                calls = self.press(word, screen="0", tap=tap)
+                self.assertEqual(self.of(calls, "script"), ["TWEAKED_ALARM_TAP ACTION=%s" % word], tap)
+                self.assertEqual(self.of(calls, "touch"), [], tap)
+                self.assertEqual(self.of(calls, "post"), [], tap)
 
     def test_nothing_when_not_paused_or_for_another_word(self):
         self.assertEqual(self.press("resume", state="printing"), [])

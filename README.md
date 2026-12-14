@@ -6,11 +6,11 @@ Community fixes and small improvements for the **QIDI Q2** 3D printer running fi
 
 > **Unofficial project.** Not affiliated with, endorsed by or supported by QIDI Technology. You use it at your own risk. Keep the official firmware package at hand so you can always go back to stock.
 
-> **Status: 1.4.6.** All modules build from the official packages and match a tested printer byte for byte; every module has been installed (and upgraded) with this installer on the author's printer, the installer is tested offline against a simulated printer, and a full install was done on a freshly reflashed printer (14.11.2026). See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: 1.5.0.** All modules build from the official packages and match a tested printer byte for byte; the modules have been installed (and upgraded) with this installer on the author's printer ([CHANGELOG.md](CHANGELOG.md) says what was not tried), the installer is tested offline against a simulated printer, and a full install was done on a freshly reflashed printer (14.11.2026). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it fixes
 
-85 modules (83 installed by default; `phone-notifications` is optional, with `--with`; `kernel-v6` is only a card for the separate kernel step, `--kernel`): screen program (print queue from 03.02, update popup off, a light switched off in a print stays off,
+94 modules (92 installed by default; `phone-notifications` is optional, with `--with`; `kernel-v6` is only a card for the separate kernel step, `--kernel`): screen program (print queue from 03.02, update popup off, a light switched off in a print stays off,
 filament drying fixes), Klipper fixes (bed mesh probe retries, homing, fuzzy skin, hotend fan, QIDI Box heaters
 and fan threshold, MCU errors, safe settings saving and more, several from upstream Klipper), macros (Z homing
 guard, load temperature after a hotter filament, drying from Fluidd), Moonraker/Fluidd fixes, stable Ethernet MAC,
@@ -66,9 +66,9 @@ py tools/install.py install --host PRINTER_IP  (backup on the PC, then install; 
   or any file is neither QIDI's original nor ours.
 - Your calibration in `printer.cfg` is kept: only our lines are edited.
 - The backup goes to `backups/` on your PC. Keep that folder.
-- A module can be left out with `--skip MODULE` (list: `py tools/build.py --list`).
-- An update keeps the optional modules the printer already has (you do not type `--with` again). `--skip` leaves one out
-  of that run; its files stay on the printer, so a later run without `--skip` takes it up again.
+- Every module comes with every install: you take the project as a whole or not at all. The only choices are the big
+  separate steps: phone messages, Tailscale, the toolhead check (flashing is a separate tool you run yourself), the kernel.
+- An update keeps the optional modules the printer already has (you do not type `--with` again).
 - The installer also looks again before it writes and before it restarts anything: if a print was started in the
   meantime it stops, and you run it again after the print.
 - The installer remembers on the PC (`work/hash-cache-<printer>.json`) what the printer's files hashed to and hashes again only files that changed; `--rehash` hashes everything again for one run.
@@ -105,19 +105,22 @@ Anyone who knows the secret command channel could resume or cancel a paused prin
 
 ### Update from Fluidd (on by default)
 
-It comes with every install (`--skip self-update` leaves it out), so everyone can get new versions. When a newer release is published, a window in Fluidd
+It comes with every install so everyone can get new versions. When a newer release is published, a window in Fluidd
 offers **Install** (also by hand: `TWEAKED_UPDATE_CHECK`, then `TWEAKED_UPDATE CONFIRM=YES`). The printer downloads the
-release itself, checks the project's signature before it changes anything, updates only the modules it already has,
-waits while a print runs or a heater is on, and puts the old files back if something fails. If the power goes out
-during an update and Klipper cannot start afterwards, the printer finishes or undoes the update by itself after it
-starts (allow about ten minutes); if Klipper starts normally, the console asks you to run
-`TWEAKED_UPDATE CONFIRM=YES`. New modules, the screen
-program, the time zone, generated files and any module whose files you changed yourself still need the installer on
-the PC. Anyone who can open your Fluidd can start an update (only to a release signed with the project's key).
+release itself, checks the project's signature before it changes anything, waits while a print runs or a heater is
+on, and puts the old files back if something fails. A release is installed completely or not at all: when it brings new
+modules, a change of the screen program or something else only the PC can do, or you changed a module's file yourself,
+the printer says so and changes nothing. If the power goes out during an update and Klipper cannot start afterwards, the
+printer finishes or undoes the update by itself after it starts (allow about ten minutes); if Klipper starts normally,
+the console asks you to run `TWEAKED_UPDATE CONFIRM=YES`. Anyone who can open your Fluidd can start an update (only to
+a release signed with the project's key).
+
+**Coming from 1.4.6 or older: run the installer on the PC (`install.bat`) once** for 1.5.0; the update button of those
+versions cannot install it.
+
 Tried on the author's printer on 29.11.2026 with a temporary key and trial releases: a good update, a refused bad
 signature and going back after a broken update and after a power cut worked. The **Install** button did not at first;
-it was fixed and worked when tried again the same evening. A download of a real release from GitHub has not been tried
-on a printer. No release is signed yet: until the project's key is made, the printer refuses every release.
+it was fixed and worked when tried again the same evening. An update of 1.5.0 from a real release has not been tried.
 
 ## Go back
 
@@ -199,7 +202,7 @@ The code in this repository is licensed under the [GNU GPL v3.0](LICENSE). Each 
 [docs/FIXES.md](docs/FIXES.md). Thanks to:
 
 - [Klipper](https://github.com/Klipper3d/klipper) - Kevin O'Connor and contributors (GPL-3.0): several upstream fixes backported.
-- [Valve-Oil](https://github.com/thelegendtubaguy/Valve-Oil) - thelegendtubaguy (GPL-3.0): the probe retry fix, same as theirs for the Max 4 / Plus 5, and the Klipper timer and status-update optimizations (adapted to 02.04).
+- [Valve-Oil](https://github.com/thelegendtubaguy/Valve-Oil) - thelegendtubaguy (GPL-3.0): the probe retry fix, same as theirs for the Max 4 / Plus 5, the Klipper timer and status-update optimizations (adapted to 02.04), and the toolhead flashing engine used by `tools/thr_flash.py` (`tools/vendor/valveoil-thr`, unchanged).
 - [n3oney](https://github.com/qidi-community/q2-wiki/tree/main/content/randomize-probing) (qidi-community Q2 wiki): the idea of a random Z homing point to spread the wear on the plate.
 - AFSFigueiredo ([QIDI #34](https://github.com/QIDITECH/QIDI_Q2/issues/34)): the Box heater keep-alive fix, tested on 8000+ tool changes.
 - ValitovTimur ([QIDI #23](https://github.com/QIDITECH/QIDI_Q2/issues/23)): the analysis of the Box heater "Min or 0" bug and the fix that `box-fixes` implements.

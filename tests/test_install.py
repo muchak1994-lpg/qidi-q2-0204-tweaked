@@ -140,8 +140,8 @@ class InstallTest(unittest.TestCase):
         p.known_as = lambda host: False
         install.do_install(p, MODS, install.plan(p, MODS, built=self.built), "192.168.10.119", backups=self.tmp)
         time.sleep(1.1)
-        install.do_install(p, MODS, [], "100.73.132.37", backups=self.tmp)
-        both = install.host_backups("100.73.132.37", self.tmp, p)
+        install.do_install(p, MODS, [], "100.64.0.5", backups=self.tmp)
+        both = install.host_backups("100.64.0.5", self.tmp, p)
         self.assertEqual(len(both), 2)
         self.assertEqual(both, install.host_backups("192.168.10.119", self.tmp, p))
         self.assertTrue(both[0].name.startswith("printer-192."))  # oldest first, by time, not by name
@@ -155,9 +155,9 @@ class InstallTest(unittest.TestCase):
         p = FakePrinter({})
         p.printer_id = lambda: "serial:abc"
         p.known_as = lambda host: host == "192.168.10.119"  # the key saved for that address is this printer's
-        self.assertEqual(len(install.host_backups("100.73.132.37", self.tmp, p)), 1)
+        self.assertEqual(len(install.host_backups("100.64.0.5", self.tmp, p)), 1)
         p.known_as = lambda host: False
-        self.assertEqual(install.host_backups("100.73.132.37", self.tmp, p), [])
+        self.assertEqual(install.host_backups("100.64.0.5", self.tmp, p), [])
         self.assertEqual(len(install.host_backups("192.168.10.119", self.tmp, p)), 1)  # same address
 
     def test_uninstall_uses_every_backup(self):  # audit 16.11.2026: a later small run hid the first backup
@@ -228,7 +228,7 @@ class InstallTest(unittest.TestCase):
         install.do_install(self.p, first, install.plan(self.p, first, built=build.build(
             first, stock_reader=lambda p: STOCK[p])), "h", backups=self.tmp)
         time.sleep(1.1)
-        later = MODS + [other]  # "extra" left out (--skip extra), its edit stays on the printer
+        later = MODS + [other]  # "extra" left out (not selected), its edit stays on the printer
         changes = install.plan(self.p, later, built=build.build(later, stock_reader=lambda p: STOCK[p]))
         install.do_install(self.p, later, changes, "h", backups=self.tmp)
         self.assertIn(b"new: 1", self.p.read(cfg))
@@ -478,9 +478,8 @@ class InstallTest(unittest.TestCase):
         saved = install.build.load_modules
         install.build.load_modules = lambda: mods
         try:
-            self.assertEqual([m["id"] for m in install.select([])], ["a"])
-            self.assertEqual([m["id"] for m in install.select([], ["b"])], ["a", "b"])
-            self.assertEqual([m["id"] for m in install.select(["a"], ["b"])], ["b"])
+            self.assertEqual([m["id"] for m in install.select()], ["a"])
+            self.assertEqual([m["id"] for m in install.select(["b"])], ["a", "b"])
         finally:
             install.build.load_modules = saved
 

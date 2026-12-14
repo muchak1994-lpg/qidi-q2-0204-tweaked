@@ -116,7 +116,7 @@ class ListenTests(unittest.TestCase):
                    Q2_NOTIFY_SEND="python3 %s" % (self.dir / "send.py"),
                    Q2_NOTIFY_LOOPS=str(loops), FAKE_LOG=str(self.log), FAKE_STREAM=str(self.dir / "stream"),
                    FAKE_STATE=str(self.dir / "state"), FAKE_SCREEN=str(self.dir / "screen"),
-                   Q2_NOTIFY_STEP="0", Q2_NOTIFY_WAIT_TRIES="3", Q2_NOTIFY_TAP_TRIES="0", Q2_NOTIFY_LIGHT_WAIT="0", Q2_NOTIFY_TMP=str(self.dir))
+                   Q2_NOTIFY_STEP="0", Q2_NOTIFY_LIGHT_WAIT="0", Q2_NOTIFY_TMP=str(self.dir))
         env.update(self.extra_env)
         r = subprocess.run(["sh", str(LISTEN)], env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -260,125 +260,36 @@ class AlarmWindowTests(ListenTests):
     def alarm(self, kind="foreign", **env):
         self.extra_env = dict(FAKE_ALARM="%s=1 status=1 time=1796048191" % kind, FAKE_AI_PAUSE="1", **env)
 
-    def test_stop_presses_stop_printing_and_does_not_call_moonraker(self):
-        self.alarm()
-        calls = self.listen(["cancel"], state="paused")
-        self.assertEqual(self.touches(calls), [("arm", "{}"), ("tap", self.STOP), ("disarm", "{}")])
-        self.assertEqual(self.posts(calls), [])
-
-    def test_continue_presses_continue_printing(self):
-        self.alarm("noodle")
-        calls = self.listen(["resume"], state="paused")
-        self.assertEqual(self.touches(calls), [("arm", "{}"), ("tap", self.CONTINUE), ("disarm", "{}")])
-        self.assertEqual(self.posts(calls), [])
-
-    def test_every_touch_carries_the_safety_header(self):
-        self.alarm()
-        calls = self.listen(["cancel"], state="paused")
-        self.assertTrue(all(c["header"] for c in calls if "touch" in c))
-
-    def test_a_dark_screen_is_woken_and_the_button_pressed_again(self):
-        self.alarm(FAKE_TOUCH="dark_first")
-        self.screen = "0"
-        calls = self.listen(["cancel"], state="paused")
-        self.assertEqual([a for a, _ in self.touches(calls)], ["arm", "tap", "tap", "disarm"])
-        self.assertEqual(self.posts(calls), [])
-
-    def test_an_awake_screen_is_touched_once(self):
-        self.alarm()
-        calls = self.listen(["cancel"], state="paused")
-        self.assertEqual([a for a, _ in self.touches(calls)].count("tap"), 1)
-
-    def test_without_the_touch_service_the_plain_call_is_made(self):
-        self.alarm(FAKE_TOUCH="missing")
-        calls = self.listen(["cancel"], state="paused")
-        self.assertEqual(self.posts(calls), ["cancel"])
-
-    def test_when_the_touch_does_nothing_the_plain_call_is_made_and_the_touch_is_switched_off(self):
-        self.alarm(FAKE_TOUCH="ignores")
-        calls = self.listen(["cancel"], state="paused")
-        self.assertEqual(self.posts(calls), ["cancel"])
-        self.assertEqual(self.touches(calls)[-1][0], "disarm")
-
     @staticmethod
     def order(calls):
         return [c.get("script") or c.get("touch") for c in calls if "script" in c or "touch" in c]
 
-    def test_before_waking_a_dark_screen_the_printer_is_told_it_is_the_phone(self):
-        self.alarm(FAKE_TOUCH="dark_first")
-        self.screen = "0"
-        calls = self.listen(["resume"], state="paused")
-        self.assertEqual(self.order(calls)[:2], ["TWEAKED_PHONE_TAP ON=1", "arm"])
-        self.assertNotIn("TWEAKED_PHONE_TAP ON=0", self.order(calls))
-
-    def test_an_awake_screen_needs_no_such_word(self):
-        self.alarm()
-        calls = self.listen(["resume"], state="paused")
-        self.assertEqual([x for x in self.order(calls) if x.startswith("TWEAKED")], [])
-
-    def test_a_touch_that_fails_takes_the_word_back(self):
-        for mode in ("ignores", "missing"):
-            with self.subTest(mode):
-                self.alarm(FAKE_TOUCH=mode)
-                self.screen = "0"
-                calls = self.listen(["resume"], state="paused")
-                self.assertEqual([x for x in self.order(calls) if x.startswith("TWEAKED")],
-                                 ["TWEAKED_PHONE_TAP ON=1", "TWEAKED_PHONE_TAP ON=0"])
-                self.log.unlink()
-                (self.dir / "log.jsonl.conn").unlink()
-
-    def test_a_screen_that_never_wakes_falls_back_to_the_plain_call(self):
-        self.alarm(FAKE_TOUCH="ignores")
-        self.screen = "0"
-        calls = self.listen(["resume"], state="paused")
-        self.assertEqual(self.posts(calls), ["resume"])
-
-    # -- the screen program presses its own button (TWEAKED_ALARM_TAP): no touch, no waking ---------------------------------
-    def tap(self, **env):
-        self.alarm(Q2_NOTIFY_TAP_TRIES="3", **env)
-
-    def test_the_screen_program_presses_continue_and_nothing_touches_the_screen(self):
-        self.tap()
-        self.screen = "0"                                       # a dark screen stays dark: no touch, no word to Klipper
-        calls = self.listen(["resume"], state="paused")
-        self.assertEqual(self.order(calls), ["TWEAKED_ALARM_TAP ACTION=resume"])
-        self.assertEqual(self.touches(calls), [])
-        self.assertEqual(self.posts(calls), [])
-
-    def test_the_screen_program_presses_stop_too(self):
-        self.tap()
-        calls = self.listen(["cancel"], state="paused")
-        self.assertEqual(self.order(calls), ["TWEAKED_ALARM_TAP ACTION=cancel"])
-        self.assertEqual(self.touches(calls), [])
-        self.assertEqual(self.posts(calls), [])
-
-    def test_an_answer_that_does_not_come_goes_on_with_the_touch(self):
-        for mode in ("ignores", "missing"):
-            with self.subTest(mode):
-                self.tap(FAKE_TAP=mode, FAKE_TOUCH="acts")
-                calls = self.listen(["cancel"], state="paused")
-                self.assertEqual(self.order(calls)[0], "TWEAKED_ALARM_TAP ACTION=cancel")
-                self.assertEqual([a for a, _ in self.touches(calls)], ["arm", "tap", "disarm"])
-                self.assertEqual(self.posts(calls), [])
-                self.log.unlink()
-                (self.dir / "log.jsonl.conn").unlink()
-
-    def test_without_any_answer_the_plain_call_is_the_last_step(self):
-        self.tap(FAKE_TAP="ignores", FAKE_TOUCH="missing")
-        calls = self.listen(["resume"], state="paused")
-        self.assertEqual(self.order(calls)[0], "TWEAKED_ALARM_TAP ACTION=resume")
-        self.assertEqual(self.posts(calls), ["resume"])
+    def test_the_button_is_pressed_once_by_the_screen_program_and_nothing_else_happens(self):
+        # The owner, 14.12.2026: a resume that heats and purges stays "paused" for long, a second step after a
+        # few seconds lit the screen and pressed again. So: one press, no touch, no direct command.
+        for kind in ("foreign", "noodle"):
+            for word in ("resume", "cancel"):
+                for tap in ("acts", "ignores", "missing"):
+                    with self.subTest((kind, word, tap)):
+                        self.alarm(kind, FAKE_TAP=tap)
+                        self.screen = "0"
+                        calls = self.listen([word], state="paused")
+                        self.assertEqual(self.order(calls), ["TWEAKED_ALARM_TAP ACTION=%s" % word])
+                        self.assertEqual(self.posts(calls), [])
+                        self.log.unlink()
+                        (self.dir / "log.jsonl.conn").unlink()
 
     def test_the_screen_program_is_asked_only_for_an_alarm_window(self):
-        self.extra_env = {"FAKE_ALARM": "", "FAKE_AI_PAUSE": "0", "Q2_NOTIFY_TAP_TRIES": "3"}
+        self.extra_env = {"FAKE_ALARM": "", "FAKE_AI_PAUSE": "0", }
         calls = self.listen(["resume"], state="paused")
         self.assertNotIn("TWEAKED_ALARM_TAP ACTION=resume", self.order(calls))
         self.assertEqual(self.posts(calls), ["resume"])
 
     def test_nothing_is_asked_when_the_print_is_not_paused(self):
-        self.tap()
+        self.alarm()
         calls = self.listen(["resume", "cancel"], state="printing")
         self.assertEqual(self.order(calls), [])
+        self.assertEqual(self.posts(calls), [])
 
     def test_other_pauses_are_not_touched(self):
         self.plain_call_only("", ai_pause="0")
@@ -393,7 +304,7 @@ class AlarmWindowTests(ListenTests):
         # 01.12.2026: 1 s after the pause the record said status=0 while the window stayed on the screen.
         self.extra_env = {"FAKE_ALARM": "foreign=0 status=0 time=1796115774", "FAKE_AI_PAUSE": "1"}
         calls = self.listen(["cancel"], state="paused")
-        self.assertEqual([a for a, _ in self.touches(calls)].count("tap"), 1)
+        self.assertEqual(self.order(calls), ["TWEAKED_ALARM_TAP ACTION=cancel"])
         self.assertEqual(self.posts(calls), [])
 
     def test_an_old_cleared_alarm_is_not_touched_at_a_pause_of_another_kind(self):
@@ -401,17 +312,6 @@ class AlarmWindowTests(ListenTests):
 
     def test_a_later_pause_of_another_kind_is_not_touched_although_an_alarm_is_still_stored(self):
         self.plain_call_only("foreign=1 status=1 time=1796048191", ai_pause="0")
-
-    def test_nothing_is_touched_when_the_print_is_not_paused(self):
-        self.alarm()
-        calls = self.listen(["cancel", "resume"], state="printing")
-        self.assertEqual(self.touches(calls), [])
-        self.assertEqual(self.posts(calls), [])
-
-    def test_a_second_stop_after_the_first_does_nothing(self):
-        self.alarm()
-        calls = self.listen(["cancel", "cancel"], state="paused")
-        self.assertEqual([a for a, _ in self.touches(calls)].count("tap"), 1)
 
 
 if __name__ == "__main__":

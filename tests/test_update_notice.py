@@ -274,7 +274,7 @@ class FromFluiddTest(Case):
 IDENTIFY = ("2026-12-02 10:29:31,061 [websockets.py:_handle_identify()] - Websocket 548081705552 Client Identified - "
             "Name: QIDI Tech, Version: 1.30.5-ab46ef6, Type: web\n")
 OPENED = ("2026-12-02 10:29:30,996 [websockets.py:open()] - Websocket Opened: ID: 548081705552, Proxied: True, "
-          "User Agent: Mozilla/5.0, Host Name: 100.73.132.37\n")
+          "User Agent: Mozilla/5.0, Host Name: 100.64.0.5\n")
 
 
 class ForComputerTest(Case):
@@ -856,7 +856,7 @@ class ModuleTest(unittest.TestCase):
 
     def test_module_json_and_files(self):
         m = json.loads((MOD / "module.json").read_text(encoding="utf-8"))
-        self.assertTrue(m["default"])  # on for everyone; --skip update-notice leaves it out
+        self.assertTrue(m["default"])  # on for everyone
         self.assertEqual(set(m["files"]), {
             "/usr/local/lib/q2-update-notice/q2_update_notice.py",
             "/usr/local/lib/q2-update-notice/console_filters.py",

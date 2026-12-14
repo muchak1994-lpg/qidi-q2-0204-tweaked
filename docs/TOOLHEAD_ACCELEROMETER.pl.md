@@ -51,6 +51,22 @@ Uczciwie:
   obrazem, który wtedy wgrano (`9d2360ba`).
 - Powrót do oryginalnego firmware **nie** był testowany.
 
+### Narzędzie `tools/thr_flash.py` (11.12.2026, JESZCZE NIE PRÓBOWANE na prawdziwej głowicy)
+
+Zamiast 13 kroków ręcznych: `python tools/thr_flash.py backup|flash|revert|status --host DRUKARKA`.
+
+- `backup` tylko czyta głowicę i zapisuje ją w `backups\toolhead-<bootloader>-<firmware>\`.
+- `flash` / `revert` robią to samo, tworzą poprawiony (albo oryginalny) firmware z Twojej własnej kopii przez dwie
+  zmiany bajtów z manifestu, pokazują, co się stanie, i zapisują dopiero po wpisaniu `yes`.
+- Zapis działa na drukarce odłączony od Twojego połączenia SSH, więc zerwane łącze ani Ctrl+C na komputerze go nie
+  zatrzymują. Na końcu Klipper i ekran startują z powrotem; gdy po nieudanym zapisie głowicy nie da się odczytać,
+  celowo zostają zatrzymane i narzędzie o tym mówi.
+- Sam zapis to silnik Valve Oil (niżej), bez zmian, w `tools/vendor/valveoil-thr`. Nasze testy uruchamiają go na
+  udawanym bootloaderze z błędami (`tests/thr_sim.py`: nasz model, nie dowód o prawdziwym bootloaderze).
+- Odmawia: gdy drukarka jest zajęta, firmware lub bootloader jest nieznany albo bootloader nie ma sprawdzonej drogi
+  powrotu.
+- Dopóki nie zostanie raz użyte na prawdziwej głowicy (`revert`, potem `flash`), sprawdzoną drogą są kroki ręczne.
+
 ### Narzędzia (nie są częścią tego projektu)
 
 - Narzędzie do flashowania z [Valve Oil](https://github.com/thelegendtubaguy/Valve-Oil) autorstwa thelegendtubaguy

@@ -6,7 +6,7 @@
     python tools/install.py plan      --host IP     what would change (changes nothing)
     python tools/install.py install   --host IP     backup on the PC, then install
     python tools/install.py uninstall --host IP     put the backed-up originals back
-    --skip MODULE (repeatable) leaves a module out; --with MODULE adds an optional one
+    Every module comes with every install; --with MODULE adds an optional one
 
 install:
   0. first of all, for every command: the whole configuration folder of the printer is copied to the PC
@@ -651,13 +651,13 @@ def check_idle_before_restart(p, command):
         raise
 
 
-def select(skip, extra=()):
-    """All modules except --skip ones; modules marked "default": false only with --with."""
+def select(extra=()):
+    """Every module; those marked "default": false only with --with. Nothing can be left out (the owner, 14.12.2026)."""
     mods = build.load_modules()
-    unknown = (set(skip) | set(extra)) - {m["id"] for m in mods}
+    unknown = set(extra) - {m["id"] for m in mods}
     if unknown:
         raise InstallError("unknown module(s): " + ", ".join(sorted(unknown)))
-    return [m for m in mods if m["id"] not in skip and (m.get("default", True) or m["id"] in extra)]
+    return [m for m in mods if m.get("default", True) or m["id"] in extra]
 
 
 def has_byte_edits(data, spec):
@@ -669,16 +669,16 @@ def has_byte_edits(data, spec):
     return False
 
 
-def keep_installed(p, selected, skip=()):
+def keep_installed(p, selected):
     """The selection plus the optional modules the printer already has. An update used to drop them unless every --with
     was typed again: the 'Printer screen' window disappeared from Fluidd and the modules' files stayed old.
 
     A module with files of its own is there when one of them is on the printer in a version of ours; a module that only
     edits a configuration file, when its lines (current or earlier ones) are in that file; a module that only patches
-    bytes of a program, when those bytes are in it. --skip leaves a module out."""
+    bytes of a program, when those bytes are in it."""
     chosen = [m["id"] for m in selected if not m.get("default", True)]
     candidates = [m for m in build.load_modules()
-                  if not m.get("default", True) and m["id"] not in chosen and m["id"] not in skip]
+                  if not m.get("default", True) and m["id"] not in chosen]
     history = load_history()
     own = {m["id"]: {path: spec for path, spec in m.get("files", {}).items() if "source" in spec}
            for m in candidates}
@@ -705,9 +705,9 @@ def keep_installed(p, selected, skip=()):
                 break
     if not found:
         return selected
-    detail("Optional modules already on this printer are kept and updated: %s (to leave one out: --skip NAME)."
+    detail("Optional modules already on this printer are kept and updated: %s."
            % ", ".join(found))
-    return select(skip, chosen + found)
+    return select(chosen + found)
 
 
 def apply_config_edits(data, mods, path, reverse=False):
@@ -2076,7 +2076,7 @@ def optional_modules(selected, args, interactive, ask, round_fn, notify_fn, noti
     chosen = {m["id"] for m in selected if not m.get("default", True)}
     for m in build.load_modules():
         mid = m["id"]
-        if m.get("default", True) or mid in args.skip or mid in chosen or mid == KERNEL_MODULE:
+        if m.get("default", True) or mid in chosen or mid == KERNEL_MODULE:
             continue  # the kernel has its own step (kernel_step), with its own questions
         if mid == "phone-notifications":
             mode = args.notify if (args.notify != "ask" or interactive) else "no"
@@ -2088,7 +2088,7 @@ def optional_modules(selected, args, interactive, ask, round_fn, notify_fn, noti
             title = m.get("title", mid)
             if not ask("Install the optional module %s - %s?" % (mid, title)):
                 continue
-        trial = select(args.skip, sorted(chosen | {mid}))
+        trial = select(sorted(chosen | {mid}))
         if not round_fn(trial):
             print("  %s: nothing to do (already installed)." % mid)
         chosen.add(mid)
@@ -2146,7 +2146,6 @@ def main(argv=None):
     ap.add_argument("--host", required=True, help="printer IP address")
     ap.add_argument("--user", default="mks")
     ap.add_argument("--port", type=int, default=22)
-    ap.add_argument("--skip", action="append", default=[], help="leave this module out")
     ap.add_argument("--with", dest="extra", action="append", default=[],
                     help="also install an optional module that is off by default (e.g. phone-notifications)")
     ap.add_argument("--tailscale", choices=("ask", "yes", "no"), default="ask",
@@ -2191,7 +2190,7 @@ def main(argv=None):
         if args.command == "uninstall":
             if args.from_stock:
                 remove_notify(p)
-                do_uninstall_stock(p, select([], [m["id"] for m in build.load_modules()]))
+                do_uninstall_stock(p, select([m["id"] for m in build.load_modules()]))
                 remove_tailscale(p)
                 return 0
             found = [Path(args.backup)] if args.backup else host_backups(args.host, BACKUPS, p)
@@ -2204,7 +2203,7 @@ def main(argv=None):
         extra = list(args.extra)
         if args.notify == "yes" and "phone-notifications" not in extra:
             extra.append("phone-notifications")
-        selected = keep_installed(p, select(args.skip, extra), args.skip)
+        selected = keep_installed(p, select(extra))
         retired = find_retired(p)
         changes, resumed, actions = show_plan(p, selected, args.host, retired)
         if args.command == "plan":
@@ -2219,7 +2218,7 @@ def main(argv=None):
             remove_retired(p, retired)
             if changes or actions or resumed:
                 do_install(p, selected, changes, args.host, actions=actions, resumed=resumed)
-        if "phone-notifications" in extra and "phone-notifications" not in args.skip:
+        if "phone-notifications" in extra:
             # asked for with --with / --notify yes: set it up right away (an update that only keeps it does not)
             configure_notify(p, args.host)
         # The optional extras, one after the other: question -> yes -> done (no -> next question).

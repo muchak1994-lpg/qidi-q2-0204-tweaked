@@ -6,11 +6,11 @@ Społecznościowe poprawki i drobne ulepszenia dla drukarki 3D **QIDI Q2** z fir
 
 > **Projekt nieoficjalny.** Niezwiązany z QIDI Technology, nieautoryzowany i niewspierany przez QIDI. Używasz na własne ryzyko. Miej pod ręką oficjalną paczkę firmware, żeby zawsze móc wrócić do wersji fabrycznej.
 
-> **Stan: 1.4.6.** Wszystkie moduły budują się z oficjalnych paczek i zgadzają co do bajtu z przetestowaną drukarką; każdy moduł został zainstalowany (i zaktualizowany) tym instalatorem na drukarce autora, instalator jest testowany bez drukarki, na symulowanej drukarce, a pełna instalacja przeszła na świeżo zreflashowanej drukarce (14.11.2026). Zobacz [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Stan: 1.5.0.** Wszystkie moduły budują się z oficjalnych paczek i zgadzają co do bajtu z przetestowaną drukarką; moduły były instalowane (i aktualizowane) tym instalatorem na drukarce autora (czego nie próbowano, mówi [CHANGELOG.md](CHANGELOG.md)), instalator jest testowany bez drukarki, na symulowanej drukarce, a pełna instalacja przeszła na świeżo zreflashowanej drukarce (14.11.2026). Zobacz [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Co naprawia
 
-85 modułów (83 instalowane domyślnie; `phone-notifications` jest opcjonalny, przez `--with`; `kernel-v6` to tylko karta osobnego kroku jądra, `--kernel`): program ekranu (kolejka druku z 03.02, bez okienka aktualizacji, światło zgaszone w druku zostaje zgaszone,
+94 moduły (92 instalowane domyślnie; `phone-notifications` jest opcjonalny, przez `--with`; `kernel-v6` to tylko karta osobnego kroku jądra, `--kernel`): program ekranu (kolejka druku z 03.02, bez okienka aktualizacji, światło zgaszone w druku zostaje zgaszone,
 poprawki suszenia filamentu), poprawki Klippera (powtórzenia pomiaru siatki, bazowanie, fuzzy skin, wentylator
 hotendu, grzałki i próg wentylatorów Boxa QIDI, błędy MCU, bezpieczny zapis ustawień i inne, kilka z oficjalnego
 Klippera), makra (strażnik bazowania Z, temperatura ładowania po cieplejszym filamencie, suszenie z Fluidda),
@@ -66,9 +66,9 @@ py tools/install.py install --host IP_DRUKARKI (kopia na komputerze, potem insta
   albo któryś plik nie jest ani oryginałem QIDI, ani naszą wersją.
 - Twoja kalibracja w `printer.cfg` zostaje: zmieniane są tylko nasze linie.
 - Kopia trafia do `backups/` na komputerze. Zachowaj ten folder.
-- Moduł można pominąć opcją `--skip MODUŁ` (lista: `py tools/build.py --list`).
-- Aktualizacja zachowuje moduły opcjonalne, które już są na drukarce (nie trzeba znowu wpisywać `--with`). `--skip`
-  pomija moduł w tym uruchomieniu; jego pliki zostają na drukarce, więc następne uruchomienie bez `--skip` weźmie go z powrotem.
+- Każdy moduł dochodzi w każdej instalacji: bierzesz projekt w całości albo wcale. Do wyboru są tylko duże, osobne
+  kroki: powiadomienia na telefon, Tailscale, sprawdzenie głowicy (flash to osobne narzędzie uruchamiane samodzielnie), jądro.
+- Aktualizacja zachowuje moduły opcjonalne, które już są na drukarce (nie trzeba znowu wpisywać `--with`).
 - Instalator sprawdza drukarkę jeszcze raz przed zapisem i przed każdym restartem: jeśli w międzyczasie ktoś zaczął druk,
   zatrzymuje się, a Ty uruchamiasz go ponownie po druku.
 - Poprawka adresu MAC działa po następnym restarcie drukarki.
@@ -93,21 +93,33 @@ dostałyby błąd 401. Link do logowania jest pokazywany tylko w oknie, nigdy w 
 instalator jeszcze raz albo przez SSH: `sudo tailscale up --accept-dns=false --hostname=qidi-q2`).
 `--tailscale yes|no` odpowiada na pytanie z góry. Odinstalowanie usuwa Tailscale, jeśli dodał go instalator.
 
+### Powiadomienia na telefon (opcjonalne, ntfy)
+
+Na końcu instalacji, po kolei z pozostałymi opcjonalnymi dodatkami (każdy: pytanie, tak = robione od razu, nie = następne pytanie), instalator pyta, czy ustawić wiadomości na telefon: start druku (od razu po przyjęciu pliku przez drukarkę, przed grzaniem), 25/50/75 %, koniec, **pauza z powodem**
+(ze zdjęciem z kamery i przyciskami Wznów / Anuluj), błędy oraz link do filmu timelapse pod przyciskiem (otwiera się z drukarki, więc telefon musi być w sieci domowej albo w Tailscale). Używa darmowej aplikacji i serwera ntfy
+(ntfy.sh) - bez konta i numeru telefonu; albo Twojego serwera ntfy. Instalator pokazuje losową nazwę kanału do zasubskrybowania w aplikacji
+(w oknie, a także w pliku `backups/notify-<adres drukarki>-channel.txt` na komputerze, żeby nie przepadła po zamknięciu okna) i wysyła wiadomość próbną. `--notify yes|no` odpowiada z góry; odinstalowanie to usuwa.
+Kto pozna tajny kanał komend, może wznowić albo anulować wstrzymany druk, więc trzymaj te ustawienia dla siebie.
+
 ### Aktualizacja z Fluidd (domyślnie włączona)
 
-Dołącza do każdej instalacji (`--skip self-update` ją pomija), żeby każdy mógł dostać nowe wersje. Gdy pojawi się nowsze wydanie, okienko we Fluidd daje
+Dołącza do każdej instalacji żeby każdy mógł dostać nowe wersje. Gdy pojawi się nowsze wydanie, okienko we Fluidd daje
 przycisk **Install** (ręcznie: `TWEAKED_UPDATE_CHECK`, potem `TWEAKED_UPDATE CONFIRM=YES`). Drukarka sama pobiera
-wydanie, sprawdza podpis projektu, zanim cokolwiek zmieni, aktualizuje tylko moduły, które już ma, nie rusza niczego
-podczas druku ani grzania, a przy błędzie przywraca stare pliki. Jeśli w trakcie aktualizacji zniknie prąd i Klipper
-nie potrafi potem wystartować, drukarka po włączeniu sama ją dokończy albo cofnie (daj jej około dziesięciu minut);
-jeśli Klipper wstanie normalnie, konsola poprosi o `TWEAKED_UPDATE CONFIRM=YES`. Nowe moduły, program ekranu, strefa
-czasowa, pliki generowane i moduły z plikami zmienionymi ręcznie nadal wymagają instalatora na komputerze. Aktualizację (tylko do
-wydania podpisanego kluczem projektu) może uruchomić każdy, kto otworzy Twojego Fluidda. Sprawdzone na drukarce
-autora 29.11.2026 z tymczasowym kluczem i wydaniami próbnymi: udana aktualizacja, odrzucenie złego podpisu oraz
-cofnięcie po zepsutej aktualizacji i po zaniku prądu zadziałały. Przycisk **Install** za pierwszym razem nie
-zadziałał; po poprawce, w ponownej próbie tego samego wieczoru, zadziałał. Pobrania prawdziwego wydania z GitHuba
-nie sprawdzono na drukarce. Żadne wydanie nie jest jeszcze podpisane: dopóki klucz projektu nie powstanie, drukarka
-odrzuca każde wydanie.
+wydanie, sprawdza podpis projektu, zanim cokolwiek zmieni, nie rusza niczego podczas druku ani grzania, a przy błędzie
+przywraca stare pliki. Wydanie instaluje się w całości albo wcale: gdy przynosi nowe moduły, zmianę programu ekranu
+lub coś innego, co umie tylko komputer, albo plik któregoś modułu zmieniłeś ręcznie, drukarka mówi o tym i niczego nie
+zmienia. Jeśli w trakcie aktualizacji zniknie prąd i Klipper nie potrafi potem wystartować, drukarka po włączeniu sama
+ją dokończy albo cofnie (daj jej około dziesięciu minut); jeśli Klipper wstanie normalnie, konsola poprosi o
+`TWEAKED_UPDATE CONFIRM=YES`. Aktualizację (tylko do wydania podpisanego kluczem projektu) może uruchomić każdy, kto
+otworzy Twojego Fluidda.
+
+**Z 1.4.6 i starszych: do 1.5.0 uruchom raz instalator na komputerze (`install.bat`)**; przycisk aktualizacji w tych
+wersjach go nie zainstaluje.
+
+Sprawdzone na drukarce autora 29.11.2026 z tymczasowym kluczem i wydaniami próbnymi: udana aktualizacja, odrzucenie
+złego podpisu oraz cofnięcie po zepsutej aktualizacji i po zaniku prądu zadziałały. Przycisk **Install** za pierwszym
+razem nie zadziałał; po poprawce, w ponownej próbie tego samego wieczoru, zadziałał. Aktualizacji do 1.5.0 z
+prawdziwego wydania nie sprawdzono.
 
 ## Powrót
 
@@ -190,7 +202,7 @@ Kod w tym repozytorium jest na licencji [GNU GPL v3.0](LICENSE). Źródło każd
 [docs/FIXES.pl.md](docs/FIXES.pl.md). Podziękowania dla:
 
 - [Klipper](https://github.com/Klipper3d/klipper) - Kevin O'Connor i współautorzy (GPL-3.0): kilka przeniesionych poprawek.
-- [Valve-Oil](https://github.com/thelegendtubaguy/Valve-Oil) - thelegendtubaguy (GPL-3.0): poprawka powtórzeń pomiaru, taka sama jak u nich dla Max 4 / Plus 5, oraz optymalizacje timerów i wysyłania statusu w Klipperze (dostosowane do 02.04).
+- [Valve-Oil](https://github.com/thelegendtubaguy/Valve-Oil) - thelegendtubaguy (GPL-3.0): poprawka powtórzeń pomiaru, taka sama jak u nich dla Max 4 / Plus 5, optymalizacje timerów i wysyłania statusu w Klipperze (dostosowane do 02.04) oraz silnik flashowania głowicy używany przez `tools/thr_flash.py` (`tools/vendor/valveoil-thr`, bez zmian).
 - [n3oney](https://github.com/qidi-community/q2-wiki/tree/main/content/randomize-probing) (wiki Q2 qidi-community): pomysł losowego punktu bazowania Z, żeby rozłożyć zużycie płyty.
 - AFSFigueiredo ([QIDI #34](https://github.com/QIDITECH/QIDI_Q2/issues/34)): poprawka podtrzymania grzałek Boxa, przetestowana na ponad 8000 zmian filamentu.
 - ValitovTimur ([QIDI #23](https://github.com/QIDITECH/QIDI_Q2/issues/23)): analiza błędu „Min or 0” grzałki Boxa i poprawka, którą wdraża `box-fixes`.

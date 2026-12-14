@@ -279,6 +279,97 @@ class Flow(unittest.TestCase):
         text = "\n".join(self.printed)
         self.assertIn("systemctl start klipper", text)
 
+    def still_writing(self):
+        """A printer whose write is still going when the PC stops waiting (the runner is detached there)."""
+        r = self.remote()
+        original = r.launch
+
+        def launch(mode, *args):
+            if mode == "write":
+                r.launched.append(mode)
+                r.put("status.json", json.dumps({"state": "running", "mode": "write", "phase": "writing",
+                                                 "result": None}).encode())
+                return
+            original(mode, *args)
+        r.launch = launch
+        return r
+
+    def assert_folder_left_for_the_write(self, r):
+        self.assertFalse(r.removed)
+        self.assertTrue((r.root / "thr_runner.py").is_file())
+        self.assertIn("status --host", "\n".join(self.printed))
+
+    def test_ctrl_c_during_the_write_leaves_the_printer_folder(self):
+        # AG2 240, 14.12.2026: the folder of a running write was deleted from under it
+        r = self.still_writing()
+
+        def interrupt(seconds):
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            thr_flash.run_action(r, "flash", manifest=MANIFEST, backups=self.backups, ask=lambda text: "yes",
+                                 say=self.printed.append, idle_check=lambda: None, poll=0, sleep=interrupt,
+                                 bootloader_ok=lambda boot: True)
+        self.assert_folder_left_for_the_write(r)
+
+    def test_ctrl_c_while_the_head_is_being_read_leaves_the_printer_folder(self):
+        r = self.remote()
+
+        def launch(mode, *args):
+            r.launched.append(mode)
+            r.put("status.json", json.dumps({"state": "running", "mode": mode, "phase": "reading",
+                                             "result": None}).encode())
+        r.launch = launch
+
+        def interrupt(seconds):
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            thr_flash.run_action(r, "flash", manifest=MANIFEST, backups=self.backups, ask=lambda text: "yes",
+                                 say=self.printed.append, idle_check=lambda: None, poll=0, sleep=interrupt,
+                                 bootloader_ok=lambda boot: True)
+        self.assert_folder_left_for_the_write(r)
+
+    def test_giving_up_on_a_long_write_leaves_the_printer_folder(self):
+        r = self.still_writing()
+        self.addCleanup(setattr, thr_flash, "MAX_WAIT", thr_flash.MAX_WAIT)
+        thr_flash.MAX_WAIT = -1
+        with self.assertRaises(thr_flash.ThrError):
+            self.go(r, "flash")
+        self.assert_folder_left_for_the_write(r)
+
+    def left_from_before(self, result):
+        r = self.remote()
+        r.put("status.json", json.dumps({"state": "done", "mode": "write", "result": result}).encode())
+        r.put("dist/thr-now/old", b"left")
+        del r.put_names[:]
+        return r
+
+    def test_the_folder_of_an_ended_run_is_cleared_before_the_next_one(self):
+        # AG2 241: the leftover made the next run stop Klipper and then fail on the old snapshot folder
+        r = self.left_from_before("ok")
+        self.assertEqual(self.go(r, "backup"), "ok")
+        self.assertFalse((r.root / "dist" / "thr-now" / "old").exists())
+
+    def test_nothing_is_started_after_a_write_that_could_not_be_read_back(self):
+        # AG2 241: a later run overwrote the traces and started Klipper, which was left stopped on purpose
+        r = self.left_from_before("unknown_state")
+        with self.assertRaises(thr_flash.ThrError):
+            self.go(r, "flash")
+        self.assertEqual((r.put_names, r.launched, r.removed), ([], [], False))
+
+    def test_nothing_is_started_over_a_write_that_is_still_running(self):
+        r = self.still_writing()
+        r.put("status.json", json.dumps({"state": "running", "mode": "write", "result": None}).encode())
+        del r.put_names[:]
+        self.addCleanup(setattr, thr_flash, "MAX_WAIT", thr_flash.MAX_WAIT)
+        thr_flash.MAX_WAIT = -1
+        with self.assertRaises(thr_flash.ThrError):
+            self.go(r, "flash")
+        self.assertEqual(r.put_names, [])
+        self.assertEqual(r.launched, [])
+        self.assertFalse(r.removed)
+
     def test_a_dropped_link_while_waiting_does_not_end_the_write(self):
         r = self.remote()
         original = r.launch

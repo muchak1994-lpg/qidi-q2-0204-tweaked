@@ -211,9 +211,9 @@ class KeepInstalledTest(Base):
         install.build.load_modules = lambda: self.mods
         install.load_history = lambda: {self.OWN: [sha(b"version = 1\n"), sha(b"version = 2\n")]}
 
-    def keep(self, skip=(), extra=()):
-        selected = install.select(list(skip), list(extra))
-        return [m["id"] for m in self.quiet(install.keep_installed, self.p, selected, list(skip))]
+    def keep(self, extra=()):
+        selected = install.select(list(extra))
+        return [m["id"] for m in self.quiet(install.keep_installed, self.p, selected)]
 
     def test_a_printer_without_optional_modules_stays_without_them(self):
         self.assertEqual(self.keep(), ["base"])
@@ -222,7 +222,6 @@ class KeepInstalledTest(Base):
         self.p.files[self.OWN] = [b"version = 1\n", "qidi", "qidi", "644"]
         self.assertEqual(self.keep(), ["base", "tool"])
         self.assertIn("tool", self.out.getvalue())
-        self.assertIn("--skip", self.out.getvalue())
 
     def test_a_module_that_only_edits_a_config_file_is_recognised_now_and_in_its_earlier_form(self):
         for value in (b"300", b"600"):
@@ -245,10 +244,6 @@ class KeepInstalledTest(Base):
         self.mods[1]["files"] = {self.OWN: {"source": "../tools/t.py"}}
         self.p.files[self.OWN] = [b"version = 3\n", "qidi", "qidi", "644"]
         self.assertEqual(self.keep(), ["base", "tool"])
-
-    def test_skip_leaves_it_out(self):
-        self.p.files[self.OWN] = [b"version = 2\n", "qidi", "qidi", "644"]
-        self.assertEqual(self.keep(skip=["tool"]), ["base"])
 
     def test_a_changed_file_is_not_taken_over_and_is_reported(self):
         self.p.files[self.OWN] = [b"my own script\n", "qidi", "qidi", "644"]

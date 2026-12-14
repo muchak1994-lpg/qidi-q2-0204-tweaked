@@ -224,7 +224,7 @@ class ServiceTests(unittest.TestCase):
     def test_same_origin_is_fine(self):
         # behind Fluidd's web server Host is not the browser's address (22.11.2026: a Host check refused every real tap)
         self.arm()
-        self.assertEqual(self.tap({"Origin": "http://100.73.132.37", "Host": "mjpgstreamer3",
+        self.assertEqual(self.tap({"Origin": "http://100.64.0.5", "Host": "mjpgstreamer3",
                                    "Sec-Fetch-Site": "same-origin"}), 200)
 
     def test_get_is_not_a_tap(self):

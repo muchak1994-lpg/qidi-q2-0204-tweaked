@@ -210,6 +210,25 @@ def explain(action, boot, current, target, backup_dir):
     ])
 
 
+def check_left_over(remote):
+    """What an earlier run left on the printer. A working one, or one whose toolhead could not be read back, is not
+    touched; the folder of one that ended otherwise is cleared, so it does not trip the new run."""
+    raw = remote.get("status.json")
+    if not raw:
+        return
+    try:
+        status = json.loads(raw)
+    except ValueError:
+        status = {"state": "running"}
+    how_to = ("Look with: python tools/thr_flash.py status --host PRINTER. Only when it is sorted out (for a running "
+              "one: the printer has been off and on since): sudo rm -rf %s on the printer, then try again" % ROOT)
+    if status.get("state") == "running":
+        raise ThrError("a read or write is still running on the printer, or was cut off. " + how_to)
+    if status.get("result") == "unknown_state":
+        raise ThrError("the last write on this printer could not be read back from the toolhead. " + how_to)
+    remote.remove()
+
+
 def run_action(remote, action, *, manifest=None, backups, ask=input, say=print, idle_check=None, poll=3.0,
                sleep=time.sleep, owner="mks", bootloader_ok=bootloader_has_recovery):
     """backup | flash | revert. Returns "ok", "cancelled", "fell_back", "verify_failed", "failed_but_readable",
@@ -217,13 +236,16 @@ def run_action(remote, action, *, manifest=None, backups, ask=input, say=print, 
     manifest = manifest or load_manifest()
     if idle_check:
         idle_check()
-    removed = False
+    busy = None  # "read" or "write" from its start until its end was seen: the folder is that running job's
+    check_left_over(remote)
     try:
         say("Copying the engine to the printer ...")
         stage(remote)
         say("Reading the toolhead (read only; Klipper and the screen stop for a minute) ...")
+        busy = "read"
         start(remote, "snapshot", "--out", "thr-now", "--owner", owner)
         status = wait_for(remote, say, poll, sleep, "reading")
+        busy = None
         if status.get("result") != "ok":
             raise ThrError(status.get("message") or "could not read the toolhead")
         snapshot = read_snapshot(remote, "thr-now")
@@ -244,9 +266,11 @@ def run_action(remote, action, *, manifest=None, backups, ask=input, say=print, 
         remote.put("dist/thr-before/bootloader.bin", boot)
         remote.put("dist/thr-before/application.bin", original)
         say("Writing. Do not switch the printer off ...")
+        busy = "write"
         start(remote, "write", "--image", "target.bin", "--image-sha256", sha(target),
               "--stock-sha256", manifest["thr"]["stock_sha256"], "--owner", owner)
         status = wait_for(remote, say, poll, sleep, "write")
+        busy = None
         result = status.get("result")
         say(status.get("message") or "")
         if result in ("ok", "fell_back"):
@@ -279,7 +303,10 @@ def run_action(remote, action, *, manifest=None, backups, ask=input, say=print, 
             last = json.loads(raw).get("result") if raw else None
         except Exception:
             pass
-        if last != "unknown_state" and not removed:
+        if busy:
+            say("The %s has not been seen to end. Leave the printer on and do not start it again. Its files stay "
+                "on the printer; see how it goes with: python tools/thr_flash.py status --host PRINTER" % busy)
+        elif last != "unknown_state":
             try:
                 remote.remove()
             except Exception:

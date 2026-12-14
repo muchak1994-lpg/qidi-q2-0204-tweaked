@@ -30,7 +30,7 @@ if late and "rendering" in sys.argv[1].lower() + sys.argv[2].lower():
     open(late, "wb").write(b"mp4")
 """
 
-HOME, TAIL = "192.168.10.119", "100.73.132.37"
+HOME, TAIL = "192.168.10.119", "100.64.0.5"
 PATH = "/server/files/timelapse/"
 
 

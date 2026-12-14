@@ -14,14 +14,10 @@
 # resume/cancel go to Moonraker on this printer (127.0.0.1); the state is read first, so a command delivered twice (the
 # listener reconnects) does nothing the second time.
 # While the window of an AI alarm (foreign object, spaghetti) is on the printer's screen, Resume/Cancel press ITS button
-# ("Continue Printing" / "Stop Printing"), so the screen does exactly what a finger would do and the window closes by itself:
-#   1. TWEAKED_ALARM_TAP: the screen program (module screen-spaghetti-switch) presses the button itself when Klipper's
-#      printer.q2_spaghetti.tap gets a new number. Nothing touches the screen, so a dark one stays dark.
-#   2. If the print is still paused after TAP_TRIES seconds (an older screen program, no window): a touch through the optional
-#      module printer-screen (touch service on 127.0.0.1:8082); a dark screen wakes for it. The service is armed for those few
-#      seconds only.
-#   3. If the touch service is missing, the screen stays dark, or the print is still paused a few seconds later, the plain
-#      Moonraker call is made as before. A video name may not contain / \ ; | & $ ` ' " < > * ? ~ ! # and
+# once: TWEAKED_ALARM_TAP (module dark-mode-light), and the screen program presses "Continue Printing" / "Stop
+# Printing" itself, so the window closes and a dark screen stays dark. Nothing after it: no touch, no second command -
+# a resume that heats and purges leaves the print "paused" for long (14.12.2026). Without an answer, tap again.
+# Any other pause gets the plain Moonraker call. A video name may not contain / \ ; | & $ ` ' " < > * ? ~ ! # and
 # may not start with - or . : it is passed to q2_notify_video.sh as ONE argument and never reaches a shell.
 # If the connection drops the listener connects again after 10 s. Does nothing when the notifications are off.
 
@@ -31,10 +27,7 @@ VIDEO="${Q2_NOTIFY_VIDEO:-sh /home/qidi/q2-notify/q2_notify_video.sh}"
 SEND="${Q2_NOTIFY_SEND:-sh /home/qidi/q2-notify/q2_notify_send.sh}"
 SNAPSHOT="${Q2_NOTIFY_SNAPSHOT:-http://127.0.0.1/webcam/?action=snapshot}"
 MOONRAKER="${Q2_NOTIFY_MOONRAKER:-http://127.0.0.1:7125}"
-TOUCH="${Q2_NOTIFY_TOUCH:-http://127.0.0.1:8082}"
-STEP="${Q2_NOTIFY_STEP:-1}"            # seconds between the checks after a tap (the tests use 0)
-WAIT_TRIES="${Q2_NOTIFY_WAIT_TRIES:-6}"
-TAP_TRIES="${Q2_NOTIFY_TAP_TRIES:-6}"     # seconds the screen program gets to press its own button (0: do not ask it)
+STEP="${Q2_NOTIFY_STEP:-1}"            # seconds between the looks for the light (the tests use 0)
 LIGHT_WAIT="${Q2_NOTIFY_LIGHT_WAIT:-5}"   # seconds the camera gets after the light came on (as for the AI's plate check)
 LIGHT_TRIES="${Q2_NOTIFY_LIGHT_TRIES:-20}" # looks, STEP apart, for the light to come on (its command may wait its turn)
 TMP="${Q2_NOTIFY_TMP:-/tmp}"
@@ -67,85 +60,6 @@ print_state() {
 alarm_window() {
     $CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?gcode_macro%20_TWEAKED_NOTIFY=ai_pause" 2>/dev/null \
         | grep -qE '"ai_pause": *1([^0-9]|$)'
-}
-
-# Whether the backlight is on.
-screen_active() {
-    $CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?gcode_macro%20SMART_STATUS=ui_screen_active" 2>/dev/null \
-        | sed -n 's/.*"ui_screen_active": *\([0-9]\).*/\1/p' | head -n 1
-}
-
-touch_post() {      # action, JSON body
-    $CURL -sf --max-time 5 -X POST -H "X-Q2-Touch: 1" -H "Content-Type: application/json" -d "$2" "$TOUCH/?action=$1" >/dev/null 2>&1
-}
-
-# A known state other than paused; no answer from Moonraker proves nothing.
-gone() {
-    case "$(print_state)" in
-        printing|cancelled|standby|complete) return 0 ;;
-    esac
-    return 1
-}
-
-# Waits until the print is no longer paused (the screen sent its own command); true when it is no longer paused.
-left_pause() {
-    limit="${1:-$WAIT_TRIES}"
-    n=0
-    while [ "$n" -lt "$limit" ]; do
-        gone && return 0
-        sleep "$STEP"
-        n=$((n + 1))
-    done
-    gone
-}
-
-# Asks the screen program to press the button of the alarm window itself ($1 resume|cancel); true when the print is no longer
-# paused a few seconds later. A screen program without the answer, or without that window, does nothing: the caller goes on.
-alarm_tap() {
-    [ "$TAP_TRIES" -gt 0 ] || return 1
-    $CURL -s --max-time 5 -X POST "$MOONRAKER/printer/gcode/script?script=TWEAKED_ALARM_TAP%20ACTION%3D$1" >/dev/null 2>&1 || return 1
-    left_pause "$TAP_TRIES"
-}
-
-# Tells the printer that the next waking of its screen is the phone's tap (1) or that it will not come (0): a chamber light
-# switched off for this print then stays off (q2_print_light.py). Without that module the command is unknown, no harm.
-phone_tap() {
-    $CURL -s --max-time 5 -X POST "$MOONRAKER/printer/gcode/script?script=TWEAKED_PHONE_TAP%20ON%3D$1" >/dev/null 2>&1
-}
-
-# Presses the button of the alarm window: $1 resume|cancel. "Continue Printing" is at 320,200 and "Stop Printing" at 160,200 of
-# the 480x272 screen (the picture of the screen program, 30.11.2026). A dark screen only wakes at the first touch: that touch is
-# made at the button too (an awake screen acts on it), then the screen is waited for and the button is pressed again if needed.
-press_alarm_button() {
-    case "$1" in
-        resume) fx=0.6667 ;;
-        *) fx=0.3333 ;;
-    esac
-    body="{\"x\": $fx, \"y\": 0.7353}"
-    was=$(screen_active)       # asleep or awake BEFORE the first touch
-    [ "$was" = "0" ] && phone_tap 1
-    touch_post arm '{}' || { [ "$was" = "0" ] && phone_tap 0; return 1; }
-    touch_post tap "$body" || { touch_post disarm '{}'; [ "$was" = "0" ] && phone_tap 0; return 1; }
-    ok=1
-    if left_pause 3; then
-        :
-    elif [ "$was" != "0" ]; then
-        # the screen was awake and the print is still paused: wait a little more, do not press twice
-        left_pause || ok=0
-    else
-        n=0
-        while [ "$n" -lt "$WAIT_TRIES" ] && [ "$(screen_active)" != "1" ]; do sleep "$STEP"; n=$((n + 1)); done
-        if [ "$(screen_active)" = "1" ] && [ "$(print_state)" = "paused" ]; then
-            sleep "$STEP"
-            touch_post tap "$body" && left_pause || ok=0
-        else
-            [ "$(print_state)" = "paused" ] && ok=0
-        fi
-    fi
-    touch_post disarm '{}'
-    [ "$ok" = "1" ] && return 0
-    [ "$was" = "0" ] && phone_tap 0
-    return 1
 }
 
 print_file() {
@@ -215,9 +129,8 @@ handle() {
         resume|cancel)
             [ "$(print_state)" = "paused" ] || return 0
             if alarm_window; then
-                alarm_tap "$line" && return 0
-                [ "$(print_state)" = "paused" ] || return 0
-                press_alarm_button "$line" && return 0
+                gcode "TWEAKED_ALARM_TAP%20ACTION%3D$line"
+                return 0
             fi
             [ "$(print_state)" = "paused" ] && $CURL -s --max-time 10 -X POST "$MOONRAKER/printer/print/$line" >/dev/null 2>&1
             ;;
