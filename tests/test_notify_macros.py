@@ -473,6 +473,22 @@ class NotifyMacroTests(unittest.TestCase):
         self.printing(20, 0.25, 900)
         self.run_tick()
         self.assertEqual(self.sent[-1][0], "Print 25%")
+        self.assertEqual(self.sent[-1][6:9], ["Get a photo=photo", "Stop print=stop 1", ""])
+
+    def test_milestones_stop_button_names_the_print_it_was_sent_for(self):
+        self.printer["q2_print_start"]["job"] = 4        # the fifth print since Klipper started
+        self.begin(1, 0.0, 60)
+        self.run_tick()
+        self.printing(20, 0.25, 900)
+        self.run_tick()
+        self.assertEqual(self.sent[-1][6:9], ["Get a photo=photo", "Stop print=stop 5", ""])
+
+    def test_milestones_have_no_stop_button_without_the_print_start_object(self):
+        self.begin(1, 0.0, 60)
+        self.run_tick()
+        del self.printer["q2_print_start"]
+        self.printing(20, 0.25, 900)
+        self.run_tick()
         self.assertEqual(self.sent[-1][6:9], ["Get a photo=photo", "", ""])
 
     def test_complete_and_cancelled(self):

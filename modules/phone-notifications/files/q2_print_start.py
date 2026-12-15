@@ -8,6 +8,8 @@
 # This object looks at print_stats 4 times a second, which needs no G-code queue. For a new print it starts the sender in
 # the background (never waiting for it) and tells the macros: printer.q2_print_start.job (counts the prints since Klipper
 # started) and .name (the macros need both when a print is cancelled before their tick has seen it).
+# Both messages carry the buttons "Get a photo" and "Stop print" (= "stop <job>": the listener asks "Stop the print?" and only
+# a "Yes" cancels, and only while this print is the one that runs).
 # It also says "Print resumed" when a paused print goes on: the same watch, so that a short pause is not missed.
 # It only reads; it changes nothing on the printer, and no failure here reaches the print.
 
@@ -67,7 +69,8 @@ class Q2PrintStart:
 
     def _send(self, title, text):
         self.senders.append(self.popen(
-            ['sh', SEND, title, text, '--prio', '3', '--action', 'Get a photo=photo'],
+            ['sh', SEND, title, text, '--prio', '3', '--action', 'Get a photo=photo',
+             '--action', 'Stop print=stop %d' % self.job],       # the button counts only for this print (it asks first)
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
     def get_status(self, eventtime):

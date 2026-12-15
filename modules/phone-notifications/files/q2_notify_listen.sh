@@ -9,8 +9,13 @@
 #   video <name>      send the timelapse of that print (q2_notify_video.sh runs in the background)
 #   photo             send the camera picture now, in any state: a dark chamber is lit for it
 #   photo drying      the same, asked for from a drying message
+#   stop N            the "Stop print" button of the messages of print number N: only ASKS "Stop the print?" (with a picture
+#                     and a "Yes, stop" button), nothing is stopped
+#   stop yes N        that "Yes, stop" button: cancels the print, while it runs (printing or paused) and is print number N
 #   update install    the "Install" button of the new-version message: TWEAKED_UPDATE CONFIRM=YES, not during a print
 #   update later      its "Not now" button: closes the update window in Fluidd, nothing else
+# N is the number q2_print_start.py gives every print (printer.q2_print_start.job); a button of an older print says "Not
+# stopped" and does nothing (the owner, 14.12.2026: the button counts only for the print it was sent for).
 # resume/cancel go to Moonraker on this printer (127.0.0.1); the state is read first, so a command delivered twice (the
 # listener reconnects) does nothing the second time.
 # While the window of an AI alarm (foreign object, spaghetti) is on the printer's screen, Resume/Cancel press ITS button
@@ -67,6 +72,12 @@ print_file() {
         | sed -n 's/.*"filename": *"\([^"]*\)".*/\1/p' | head -n 1
 }
 
+print_job() {       # the number of the print that runs (or ran last): q2_print_start.py counts them; 0 = not known
+    n=$($CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?q2_print_start=job" 2>/dev/null \
+        | sed -n 's/.*"job": *\([0-9][0-9]*\).*/\1/p' | head -n 1)
+    printf '%s' "${n:-0}"
+}
+
 lamp_dark() {       # true when the chamber light is known to be off
     case "$($CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?output_pin%20caselight=value" 2>/dev/null \
         | sed -n 's/.*"value": *\([0-9.]*\).*/\1/p' | head -n 1)" in
@@ -84,6 +95,8 @@ photo_light() {
 # the picture is taken, the light goes out again (before the upload). $1 the text under it, $2 the command of "another".
 take_photo() {
     text=$1
+    title=${3:-Camera}                       # the question "Stop the print?" is a message like this one, with its own button
+    action=${4:-"Get another photo=$2"}
     dark=0
     if lamp_dark; then
         dark=1
@@ -104,7 +117,7 @@ take_photo() {
         pic=""
         text="$text (no picture from the camera)"
     fi
-    $SEND "Camera" "$text" --prio 3 --attach "$pic" --action "Get another photo=$2" >/dev/null 2>&1
+    $SEND "$title" "$text" --prio 3 --attach "$pic" --action "$action" >/dev/null 2>&1
     [ -n "$pic" ] && rm -f "$pic"
 }
 
@@ -120,7 +133,30 @@ heating() {         # true when a heater has a target, or Moonraker does not say
 
 shoot() {           # in the background; a second tap while a picture is being taken is not needed
     mkdir "$LOCK" 2>/dev/null || return 0
-    take_photo "$1" "$2" >/dev/null 2>&1 &
+    take_photo "$1" "$2" "$3" "$4" >/dev/null 2>&1 &
+}
+
+# $1 ask or yes, $2 the number of the print the button was sent for. Nothing is stopped for another print or for none.
+stop_print() {
+    state=$(print_state)
+    case "$state" in
+        printing|paused) ;;
+        *) $SEND "Not stopped" "The print is not running." --prio 3 >/dev/null 2>&1; return 0 ;;
+    esac
+    if [ "$(print_job)" != "$2" ]; then
+        $SEND "Not stopped" "That button belongs to another print." --prio 3 >/dev/null 2>&1
+        return 0
+    fi
+    if [ "$1" = "ask" ]; then
+        name=$(print_file)
+        [ -n "$name" ] || name="the print"
+        shoot "$name
+Stop it for good?" photo "Stop the print?" "Yes, stop=stop yes $2"
+    elif [ "$state" = "paused" ] && alarm_window; then
+        gcode "TWEAKED_ALARM_TAP%20ACTION%3Dcancel"          # the window of an AI alarm: its own button, as above
+    else
+        $CURL -s --max-time 10 -X POST "$MOONRAKER/printer/print/cancel" >/dev/null 2>&1
+    fi
 }
 
 handle() {
@@ -141,6 +177,16 @@ handle() {
             ;;
         "photo drying")
             shoot "Filament drying" "photo drying"
+            ;;
+        "stop "*)
+            rest=${line#stop }
+            case "$rest" in
+                "yes "*) word=yes; num=${rest#yes } ;;
+                *) word=ask; num=$rest ;;
+            esac
+            case "$num" in ""|0*|*[!0-9]*) return 0 ;; esac
+            [ "${#num}" -le 9 ] || return 0
+            stop_print "$word" "$num"
             ;;
         "update install")    # the updater itself sends how it ended
             case "$(print_state)" in

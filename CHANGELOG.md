@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `phone-notifications`: **a "Stop print" button on the messages of a running print** ("Print started", 25 / 50 / 75 %, "Print resumed"). It does not stop anything by itself: it asks "Stop the print?" in a second message with a camera picture and a button "Yes, stop", and only that button cancels the print. A button belongs to the print its message was sent for: after that print is over, or in a later print, it says "Not stopped" and does nothing. A "Yes" for a print waiting in an AI alarm window presses that window's Stop. Tested on a PC only; not seen on a printer.
+
 ## 1.5.0 - 2026-12-14
 **Install this release once from the PC** (`install.bat`): the update button of 1.4.6 and older cannot install it. Where an entry says "tested on a PC only", nobody has seen it happen on a printer.
 

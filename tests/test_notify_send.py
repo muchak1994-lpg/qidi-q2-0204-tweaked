@@ -111,6 +111,14 @@ class SendTests(unittest.TestCase):
         self.assertIn("body=photo, clear=false", header)
         self.assertIn("body=resume, clear=true", header)
 
+    def test_the_button_that_only_asks_to_stop_keeps_the_message(self):
+        # "Stop print" asks a question in a second message; the first one (with its photo button) stays. The yes clears.
+        call = self.run_send("Print 25%", "x", "--action", "Photo=photo", "--action", "Stop print=stop 7",
+                             "--action", "Yes=stop yes 7")[-1]
+        acts = self.body(call)["actions"]
+        self.assertEqual([(a["body"], a["clear"]) for a in acts],
+                         [("photo", False), ("stop 7", False), ("stop yes 7", True)])
+
     def test_attach_uses_put_with_filename(self):
         pic = self.dir / "snap.jpg"
         pic.write_bytes(b"jpg")

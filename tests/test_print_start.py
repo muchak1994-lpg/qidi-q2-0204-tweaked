@@ -139,7 +139,7 @@ class PrintStartTests(unittest.TestCase):
         self.look("printing", "hdd500.gcode.3mf")
         (args, kw), = self.calls
         self.assertEqual(args, ["sh", SENDER_ON_PRINTER, "Print started", "hdd500.gcode.3mf\n@@LAYERS@@\n@@EST:0@@",
-                                "--prio", "3", "--action", "Get a photo=photo"])
+                                "--prio", "3", "--action", "Get a photo=photo", "--action", "Stop print=stop 1"])
         self.assertEqual(self.status(), {"job": 1, "name": "hdd500.gcode.3mf"})
 
     def test_the_sender_runs_by_itself_and_cannot_block_klipper(self):
@@ -167,8 +167,19 @@ class PrintStartTests(unittest.TestCase):
         self.look("printing")
         args, kw = self.calls[-1]
         self.assertEqual(args, ["sh", SENDER_ON_PRINTER, "Print resumed", "a.gcode", "--prio", "3",
-                                "--action", "Get a photo=photo"])
+                                "--action", "Get a photo=photo", "--action", "Stop print=stop 1"])
         self.assertEqual(kw["stdout"], subprocess.DEVNULL)
+
+    def test_the_stop_button_carries_the_number_of_its_print(self):
+        # it only counts for this print: a later print has another number (the listener compares it)
+        self.look("printing", "a.gcode")
+        self.look("cancelled")
+        self.look("standby", "")
+        self.look("printing", "b.gcode")
+        self.look("paused")
+        self.look("printing")
+        self.assertEqual([c[0][-1] for c in self.calls],
+                         ["Stop print=stop 1", "Stop print=stop 2", "Stop print=stop 2"])
 
     def test_a_print_ended_from_its_pause_is_not_announced_as_resumed(self):
         self.look("printing", "a.gcode")
@@ -294,7 +305,9 @@ class PrintStartWithTheRealSenderTests(unittest.TestCase):
         self.assertEqual(body["title"], "Print started")
         self.assertEqual(body["message"], "Wieża 12mm | v2.gcode.3mf\n192 layers\n"
                                           "estimated 59 min + preparing, done after 02:46")
-        self.assertEqual([(a["label"], a["body"]) for a in body["actions"]], [("Get a photo", "photo")])
+        self.assertEqual([(a["label"], a["body"]) for a in body["actions"]],
+                         [("Get a photo", "photo"), ("Stop print", "stop 1")])
+        self.assertEqual([a["clear"] for a in body["actions"]], [False, False])    # the question comes in a second message
 
 
 if __name__ == "__main__":

@@ -68,12 +68,16 @@ elif "SMART_STATUS" in url:
     print(json.dumps({"result": {"status": {"gcode_macro SMART_STATUS": {"ui_screen_active": int(screen)}}}}))
 elif "snapshot" in url:
     open(a[a.index("-o") + 1], "wb").write(b"JPEG")
+elif "q2_print_start" in url:
+    print(json.dumps({"result": {"status": {"q2_print_start": {"job": int(os.environ.get("FAKE_JOB", "7"))}}}}))
 elif "/printer/objects/query" in url:
     print(json.dumps({"result": {"status": {"print_stats": {"filename": os.environ.get("FAKE_FILE", "hdd500.gcode"), "state": open(os.environ["FAKE_STATE"]).read().strip()}}}}))
 elif "/printer/print/" in url:
     note(post=url.rsplit("/", 1)[1])
     if url.endswith("/resume"):
         open(os.environ["FAKE_STATE"], "w").write("printing")
+    if url.endswith("/cancel"):
+        open(os.environ["FAKE_STATE"], "w").write("cancelled")
 """
 
 FAKE_SEND = """#!/usr/bin/env python3
@@ -245,6 +249,82 @@ class ListenTests(unittest.TestCase):
         self.conf.write_text("ENABLED=0\nNTFY_SERVER=https://ntfy.example\nEVENTS_TOPIC=ev\nCMD_TOPIC=cmd\n")
         self.assertEqual(self.listen(["resume"]), [])
 
+
+    # The STOP button of the messages of a running print (the owner, 14.12.2026): the button asks "Stop the print?" with a
+    # picture, only its "Yes" stops, and both only count for the print the message was sent for (its number, job).
+    def stop_flow(self, lines, state="printing", **env):
+        self.extra_env = env
+        return self.listen(lines, state=state)
+
+    def test_the_stop_button_only_asks_with_a_picture_and_a_yes_button(self):
+        for state in ("printing", "paused"):
+            with self.subTest(state):
+                calls = self.stop_flow(["stop 7"], state=state)
+                self.assertEqual(self.posts(calls), [])
+                self.assertEqual(self.scripts(calls), [])
+                (call,) = self.sends(calls)
+                self.assertEqual(call[0], "Stop the print?")
+                self.assertIn("hdd500.gcode", call[1])
+                self.assertRegex(call[call.index("--attach") + 1], r"q2_notify_photo\.\w+\.jpg$")
+                self.assertEqual([call[i + 1] for i, w in enumerate(call) if w == "--action"], ["Yes, stop=stop yes 7"])
+                for f in (self.log, Path(str(self.log) + ".conn")):
+                    f.unlink()
+
+    def test_the_yes_button_stops_the_print(self):
+        for state in ("printing", "paused"):
+            with self.subTest(state):
+                calls = self.stop_flow(["stop yes 7"], state=state)
+                self.assertEqual(self.posts(calls), ["cancel"])
+                self.assertEqual(self.scripts(calls), [])
+                for f in (self.log, Path(str(self.log) + ".conn")):
+                    f.unlink()
+
+    def test_the_yes_button_stops_a_print_that_waits_in_an_ai_alarm_window_through_its_button(self):
+        self.extra_env = {"FAKE_ALARM": "foreign=1 status=1 time=1796048191", "FAKE_AI_PAUSE": "1"}
+        calls = self.listen(["stop yes 7"], state="paused")
+        self.assertEqual(self.scripts(calls), ["TWEAKED_ALARM_TAP ACTION=cancel"])
+        self.assertEqual(self.posts(calls), [])
+
+    def test_a_yes_tapped_twice_stops_once(self):
+        self.assertEqual(self.posts(self.stop_flow(["stop yes 7", "stop yes 7"])), ["cancel"])
+
+    def test_a_button_of_another_print_does_nothing_and_says_so(self):
+        for line in ("stop 6", "stop yes 6", "stop 8", "stop yes 8"):
+            with self.subTest(line):
+                calls = self.stop_flow([line])
+                self.assertEqual(self.posts(calls), [])
+                (call,) = self.sends(calls)
+                self.assertEqual(call[0], "Not stopped")
+                self.assertIn("another print", call[1])
+                self.assertNotIn("--action", call)
+                for f in (self.log, Path(str(self.log) + ".conn")):
+                    f.unlink()
+
+    def test_without_a_running_print_nothing_is_stopped(self):
+        for state in ("standby", "complete", "cancelled", "error"):
+            for line in ("stop 7", "stop yes 7"):
+                with self.subTest((state, line)):
+                    calls = self.stop_flow([line], state=state)
+                    self.assertEqual(self.posts(calls), [])
+                    self.assertEqual(self.scripts(calls), [])
+                    (call,) = self.sends(calls)
+                    self.assertEqual(call[0], "Not stopped")
+                    self.assertIn("not running", call[1])
+                    for f in (self.log, Path(str(self.log) + ".conn")):
+                        f.unlink()
+
+    def test_malformed_stop_lines_are_ignored(self):
+        bad = ["stop", "stop ", "stop x", "stop 7 now", "stop yes", "stop yes ", "stop yes x", "stop yes 7;x", "stop 7;x",
+               "STOP 7", "stop  7", "stop yes  7", "stop 7 yes", "stop -1", "stop 7\\x", "stopp 7", "stop yes 7 7", "stop yes 07",
+               "stop 07"]
+        calls = self.stop_flow(bad)
+        self.assertEqual(self.posts(calls), [])
+        self.assertEqual(self.sends(calls), [])
+
+    def test_a_job_number_that_cannot_be_read_stops_nothing(self):
+        self.extra_env = {"FAKE_JOB": "0"}
+        calls = self.listen(["stop 0", "stop yes 0"], state="printing")
+        self.assertEqual(self.posts(calls), [])
 
     @staticmethod
     def touches(calls):

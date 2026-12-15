@@ -207,7 +207,8 @@ header_text() {  # one line, RFC 2047 encoded when it is not plain ASCII
 }
 
 button_clears() {  # tapping a button removes its message, except "photo" (the picture is an extra, the message stays)
-    case "$1" in photo|"photo drying") printf false ;; *) printf true ;; esac
+                   # and "stop N" (it only asks; the answer is in a second message), so the photo button stays too
+    case "$1" in photo|"photo drying"|"stop "[1-9]*) printf false ;; *) printf true ;; esac
 }
 
 SNAP=""
