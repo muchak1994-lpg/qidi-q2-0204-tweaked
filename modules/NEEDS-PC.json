@@ -1,1 +1,3 @@
-{}
+{
+ "1.5.1": "this release adds new modules (klipper-ram-lock, and the optional automm3-calibration); the update from Fluidd cannot add modules"
+}
