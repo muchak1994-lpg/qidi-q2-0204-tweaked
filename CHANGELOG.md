@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `fluidd-console-filters`: **a new switch "Hide pressure advance changes"** hides the two lines Klipper prints every time the pressure advance changes (adaptive pressure advance prints them many times a print). Only the display changes. Tested on a PC only (filter list and install/uninstall tests); not yet on the printer.
+
 ## 1.5.1 - 2026-12-17
 **New modules: install once from the PC** (`install.bat`); the update button of 1.5.0 cannot add new modules. Where an entry says "tested on a PC only", nobody has seen it happen on a printer.
 

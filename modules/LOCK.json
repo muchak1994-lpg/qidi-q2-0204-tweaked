@@ -271,7 +271,7 @@
  "/usr/local/lib/q2-screen/q2_screen.py": "a2fe4b564a7cb54ca30cbb2fc2202493c4d6a26470b7829c0bffc2cf16a6fd92",
  "/usr/local/lib/q2-screen/q2_touch.py": "acc299816bcb415a459a85729f9793e683c1388096778cd46877f4d5df8c8c68",
  "/usr/local/lib/q2-update-notice/VERSION": "dfe7d71b3f428eb73ed853f8fded65e2986896e21d69f45ebf06bb623b450e14",
- "/usr/local/lib/q2-update-notice/console_filters.json": "8cc8158f23a0ad7becf797509252c41aea028b6b532cb45ea104484c2bc5504b",
+ "/usr/local/lib/q2-update-notice/console_filters.json": "d6d4ade4b28e13d23d254c147b498fa8679ec68ce30bcf3c408466361879c829",
  "/usr/local/lib/q2-update-notice/console_filters.py": "0bbeb0cd1946e35305a84caef709558df8999cc37574c5aa3ea73df5c307f612",
  "/usr/local/lib/q2-update-notice/q2_update_notice.py": "7ca64ba9fd371e37ffe725ca6c799dcaf23dc0cb60595fd719f5414b3554406f",
  "/usr/local/lib/q2-update/VERSION": "dfe7d71b3f428eb73ed853f8fded65e2986896e21d69f45ebf06bb623b450e14",

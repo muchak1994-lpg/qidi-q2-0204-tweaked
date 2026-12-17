@@ -638,7 +638,8 @@ class ConsoleFilterTest(unittest.TestCase):
             ("tweaked-ai-code", "Hide AI codes with nothing found"),
             ("tweaked-notify-echo", "Hide phone message commands"),
             ("tweaked-update-echo", "Hide update commands and red notices"),
-            ("tweaked-prompt-lines", "Hide pop-up window commands")])
+            ("tweaked-prompt-lines", "Hide pop-up window commands"),
+            ("tweaked-pressure-advance", "Hide pressure advance changes")])
 
     def test_shipped_module_hides_the_noise_and_keeps_the_readable_lines(self):
         filters = self.shipped()
@@ -670,7 +671,10 @@ class ConsoleFilterTest(unittest.TestCase):
                 "!! Print finished. The chamber heater stays on for 5 more minutes for best results - keep the door closed."),
             "tweaked-prompt-lines": (
                 'RESPOND TYPE=command MSG="action:prompt_begin Tweaked update"',
-                "// action:prompt_show")}
+                "// action:prompt_show"),
+            "tweaked-pressure-advance": (
+                "// pressure_advance: 0.041000\n// pressure_advance_smooth_time: 0.030000",
+                "// pressure_advance: 0.048000")}
         for ident, lines in noise.items():
             for line in lines:  # each line is hidden by exactly the filter whose name says so
                 self.assertEqual([f["id"] for f in filters if self.hides(f, line)], [ident], line)
@@ -684,7 +688,9 @@ class ConsoleFilterTest(unittest.TestCase):
                          "SAVE_VARIABLE VARIABLE=enable_box VALUE=0",
                          "SAVE_VARIABLE VARIABLE=beeper VALUE=0",
                          "// PEI foreign object check: nothing found",
-                         "echo: Timelapse is on: layer 20/320"):
+                         "echo: Timelapse is on: layer 20/320",
+                         "SET_PRESSURE_ADVANCE ADVANCE=0.04",
+                         "// adaptive pressure advance model loaded"):
             self.assertEqual([f["name"] for f in filters if self.hides(f, readable)], [], readable)
 
     def test_an_ai_code_is_hidden_only_when_it_says_nothing_was_found(self):
@@ -708,7 +714,7 @@ class ConsoleFilterTest(unittest.TestCase):
         out = self.migrate(self.released())
         self.assertEqual([f["id"] for f in out], [
             "tweaked-timelapse-frame", "tweaked-ai-code", "tweaked-notify-echo", "tweaked-update-echo",
-            "tweaked-smart-status-echo", "tweaked-save-settings", "tweaked-prompt-lines"])
+            "tweaked-smart-status-echo", "tweaked-save-settings", "tweaked-prompt-lines", "tweaked-pressure-advance"])
         wanted = {w["id"]: w for w in self.shipped()}
         for f in out:
             w = wanted[f["id"]]
@@ -745,7 +751,7 @@ class ConsoleFilterTest(unittest.TestCase):
         mods = [{"id": "filters", "order": 1, "files": {},
                  "actions": [["fluidd-console-filters", json.dumps(self.shipped())]]}]
         backup = install.do_install(p, mods, [], "h", backups=self.tmp)
-        self.assertEqual(len(json.loads(p.db[self.KEY])), 7)
+        self.assertEqual(len(json.loads(p.db[self.KEY])), 8)
         self.assertEqual(install.pending_actions(p, mods, []), [])
         install.do_uninstall(p, backup)
         self.assertEqual(json.loads(p.db[self.KEY]), self.RELEASED)

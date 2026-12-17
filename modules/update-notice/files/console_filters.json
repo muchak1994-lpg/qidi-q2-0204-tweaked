@@ -62,5 +62,11 @@
   "id": "tweaked-prompt-lines",
   "name": "Hide pop-up window commands",
   "value": "action:prompt_"
+ },
+ {
+  "id": "tweaked-pressure-advance",
+  "name": "Hide pressure advance changes",
+  "type": "expression",
+  "value": "^// pressure_advance(_smooth_time)?: "
  }
 ]
