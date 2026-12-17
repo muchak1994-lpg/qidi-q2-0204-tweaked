@@ -10,7 +10,7 @@ Community fixes and small improvements for the **QIDI Q2** 3D printer running fi
 
 ## What it fixes
 
-94 modules (92 installed by default; `phone-notifications` is optional, with `--with`; `kernel-v6` is only a card for the separate kernel step, `--kernel`): screen program (print queue from 03.02, update popup off, a light switched off in a print stays off,
+95 modules (93 installed by default; `phone-notifications` is optional, with `--with`; `kernel-v6` is only a card for the separate kernel step, `--kernel`): screen program (print queue from 03.02, update popup off, a light switched off in a print stays off,
 filament drying fixes), Klipper fixes (bed mesh probe retries, homing, fuzzy skin, hotend fan, QIDI Box heaters
 and fan threshold, MCU errors, safe settings saving and more, several from upstream Klipper), macros (Z homing
 guard, load temperature after a hotter filament, drying from Fluidd), Moonraker/Fluidd fixes, stable Ethernet MAC,
@@ -150,8 +150,8 @@ What you get:
 
 | Profile | What it changes against QIDI's own Q2 profile |
 |---|---|
-| `Qidi Q2 0.2 / 0.4 / 0.6 / 0.8 nozzle (Tweaked)` (printers) | End G-code that also turns off the chamber circulation fan; Z-hop type **Normal Lift** instead of Auto (Auto lifts in a spiral over the model and can leave spikes). |
-| `[TL] ...` (22 processes, one per QIDI Q2 process) | Timelapse **Smooth**: the head parks at the back for every photo, with a 35 mm prime tower. Pick a process **without** `[TL]` when you do not record a timelapse — the parking costs time on every layer. |
+| `Qidi Q2 0.2 / 0.4 / 0.6 / 0.8 nozzle (Tweaked)` (printers) | Z-hop type **Normal Lift** instead of Auto (Auto lifts in a spiral over the model and can leave spikes), and the chamber fan set at the first layer from the filament type. The end G-code is OrcaSlicer's own; the chamber fan is switched off by the printer (module `chamber-fan-off-at-end`). |
+| `[TL] ...` (22 processes, one per QIDI Q2 process) | Timelapse **Smooth**: the head parks at the back for every photo, with a 35 mm prime tower. OrcaSlicer greys out the Timelapse setting for printers other than Bambu Lab ("This setting requires a Bambu Lab printer", checked in its source, v2.5.4 and main), so these processes carry the value themselves; it is used when slicing. Pick a process **without** `[TL]` when you do not record a timelapse — the parking costs time on every layer. |
 | `<filament> (Tweaked)` (filaments) | Chamber fan per material — see below. Added for the filaments enabled in your OrcaSlicer; the others you can import. |
 
 The installer (`install.bat` / `tools/install.py install`) asks at the end whether to add them on the computer it

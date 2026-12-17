@@ -1,0 +1,82 @@
+[
+ {
+  "kind": "url-file",
+  "file": "automm3-49a2b4cf-qidi_flow_ramp.py",
+  "url": "https://raw.githubusercontent.com/Buddman69/Automm3AdaptivePA/49a2b4cf68c337acdf736b4df568f11dc598bd45/QIDI/Q2/qidi_flow_ramp.py",
+  "file_sha256": "ab5836990e9607ad41b2778fea7348caeebb8a734476a33a704f08269d35f0d6",
+  "target": "/home/qidi/klipper/klippy/extras/qidi_flow_ramp.py",
+  "sha256": "ab5836990e9607ad41b2778fea7348caeebb8a734476a33a704f08269d35f0d6"
+ },
+ {
+  "kind": "url-file",
+  "file": "automm3-49a2b4cf-qidi_pa_envelope.py",
+  "url": "https://raw.githubusercontent.com/Buddman69/Automm3AdaptivePA/49a2b4cf68c337acdf736b4df568f11dc598bd45/QIDI/Q2/qidi_pa_envelope.py",
+  "file_sha256": "dad38fa2a514e4579a460f757c5879144119403bb97f373fa14348ef01c559d0",
+  "target": "/home/qidi/klipper/klippy/extras/qidi_pa_envelope.py",
+  "sha256": "dad38fa2a514e4579a460f757c5879144119403bb97f373fa14348ef01c559d0"
+ },
+ {
+  "kind": "url-file",
+  "file": "automm3-49a2b4cf-qidi_pa_measure.py",
+  "url": "https://raw.githubusercontent.com/Buddman69/Automm3AdaptivePA/49a2b4cf68c337acdf736b4df568f11dc598bd45/QIDI/Q2/qidi_pa_measure.py",
+  "file_sha256": "94265b5d1c5e819a8b0e4ab165fcbc2f0c61dd9fe883f2921cadd2d9ee1d9211",
+  "target": "/home/qidi/klipper/klippy/extras/qidi_pa_measure.py",
+  "sha256": "94265b5d1c5e819a8b0e4ab165fcbc2f0c61dd9fe883f2921cadd2d9ee1d9211"
+ },
+ {
+  "kind": "url-file",
+  "file": "automm3-49a2b4cf-qidi_pa_table.py",
+  "url": "https://raw.githubusercontent.com/Buddman69/Automm3AdaptivePA/49a2b4cf68c337acdf736b4df568f11dc598bd45/QIDI/Q2/qidi_pa_table.py",
+  "file_sha256": "1ea31d8388e75f5a658632a6744d22dcfd14a1968a59eda9f33d2b551c8762a7",
+  "target": "/home/qidi/klipper/klippy/extras/qidi_pa_table.py",
+  "sha256": "1ea31d8388e75f5a658632a6744d22dcfd14a1968a59eda9f33d2b551c8762a7"
+ },
+ {
+  "kind": "url-file",
+  "file": "automm3-49a2b4cf-qidi_auto_cal.py",
+  "url": "https://raw.githubusercontent.com/Buddman69/Automm3AdaptivePA/49a2b4cf68c337acdf736b4df568f11dc598bd45/QIDI/Q2/qidi_auto_cal.py",
+  "file_sha256": "5e6696a42836d34ff5786c70443eb211f0e172adfb427c99f41a95c7da647106",
+  "target": "/home/qidi/klipper/klippy/extras/qidi_auto_cal.py",
+  "sha256": "5e6696a42836d34ff5786c70443eb211f0e172adfb427c99f41a95c7da647106"
+ },
+ {
+  "kind": "url-file",
+  "file": "automm3-49a2b4cf-qidi_cal_wizard.py",
+  "url": "https://raw.githubusercontent.com/Buddman69/Automm3AdaptivePA/49a2b4cf68c337acdf736b4df568f11dc598bd45/QIDI/Q2/qidi_cal_wizard.py",
+  "file_sha256": "99f568c7b8d56200aa5e460fc7116b2986b1ec11a7505024d0097925453137a1",
+  "target": "/home/qidi/klipper/klippy/extras/qidi_cal_wizard.py",
+  "sha256": "99f568c7b8d56200aa5e460fc7116b2986b1ec11a7505024d0097925453137a1"
+ },
+ {
+  "kind": "url-file",
+  "file": "automm3-49a2b4cf-qidi_flow_bed_search.py",
+  "url": "https://raw.githubusercontent.com/Buddman69/Automm3AdaptivePA/49a2b4cf68c337acdf736b4df568f11dc598bd45/QIDI/Q2/qidi_flow_bed_search.py",
+  "file_sha256": "2623341786279b5114ae8a1b757879f803736289a01ca7e22370227b6b88b93f",
+  "target": "/home/qidi/klipper/klippy/extras/qidi_flow_bed_search.py",
+  "sha256": "2623341786279b5114ae8a1b757879f803736289a01ca7e22370227b6b88b93f"
+ },
+ {
+  "kind": "url-file",
+  "file": "automm3-49a2b4cf-qidi_pa_bed_measure.py",
+  "url": "https://raw.githubusercontent.com/Buddman69/Automm3AdaptivePA/49a2b4cf68c337acdf736b4df568f11dc598bd45/QIDI/Q2/qidi_pa_bed_measure.py",
+  "file_sha256": "f36cceadde922bc8bb69c982e6d2c4da961acfa45987b2ca8f26dc733d00394f",
+  "target": "/home/qidi/klipper/klippy/extras/qidi_pa_bed_measure.py",
+  "sha256": "f36cceadde922bc8bb69c982e6d2c4da961acfa45987b2ca8f26dc733d00394f"
+ },
+ {
+  "kind": "url-file",
+  "file": "automm3-49a2b4cf-qidi_auto_cal_bed.py",
+  "url": "https://raw.githubusercontent.com/Buddman69/Automm3AdaptivePA/49a2b4cf68c337acdf736b4df568f11dc598bd45/QIDI/Q2/qidi_auto_cal_bed.py",
+  "file_sha256": "77f761572495b1431fed2c8cc743e72aeb4259d18b71a5f6799dc58fca77d281",
+  "target": "/home/qidi/klipper/klippy/extras/qidi_auto_cal_bed.py",
+  "sha256": "77f761572495b1431fed2c8cc743e72aeb4259d18b71a5f6799dc58fca77d281"
+ },
+ {
+  "kind": "url-file",
+  "file": "automm3-49a2b4cf-qidi_cal_wizard_bed.py",
+  "url": "https://raw.githubusercontent.com/Buddman69/Automm3AdaptivePA/49a2b4cf68c337acdf736b4df568f11dc598bd45/QIDI/Q2/qidi_cal_wizard_bed.py",
+  "file_sha256": "ece5936599eac7d09eef3f3ec95aba79a9f823e612382877346bba7d41ec8718",
+  "target": "/home/qidi/klipper/klippy/extras/qidi_cal_wizard_bed.py",
+  "sha256": "ece5936599eac7d09eef3f3ec95aba79a9f823e612382877346bba7d41ec8718"
+ }
+]

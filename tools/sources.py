@@ -6,7 +6,7 @@
 Some modules need files that are not in QIDI's package (the camera AI is
 missing Python libraries). They are not stored in this repository either:
 modules/<id>/sources.json lists, for every file, the public package it comes
-from (a PyPI wheel or a Debian .deb), that package's SHA-256, the member inside
+from (a PyPI wheel, a Debian .deb or one file at a pinned URL), that package's SHA-256, the member inside
 it and the SHA-256 of the member. This tool downloads each package once into
 downloads/, checks both hashes and returns the files.
 
@@ -97,6 +97,10 @@ def fetch(sources_path):
                             break
                         except KeyError:
                             continue
+        elif items[0]["kind"] == "url-file":  # one public file at a pinned URL (the package is the file itself)
+            for e in items:
+                e.setdefault("member", e["file"])
+            read = {e["member"]: path.read_bytes() for e in items}
         else:
             raise ValueError("unknown kind " + items[0]["kind"])
         for e in items:

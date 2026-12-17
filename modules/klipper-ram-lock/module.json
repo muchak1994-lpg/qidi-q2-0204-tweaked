@@ -1,0 +1,28 @@
+{
+ "id": "klipper-ram-lock",
+ "group": "Klipper stability",
+ "short": "Klipper stays in RAM, not in swap",
+ "order": 132,
+ "title": "Klipper's memory is locked in RAM, so a memory shortage cannot swap it out and freeze it for seconds (idea: Valve Oil #594)",
+ "files": {
+  "/home/qidi/klipper/klippy/extras/q2_klipper_mlock.py": {
+   "source": "files/q2_klipper_mlock.py"
+  },
+  "/home/qidi/printer_data/config/klipper-macros-qd/q2_klipper_mlock.cfg": {
+   "source": "files/q2_klipper_mlock.cfg"
+  },
+  "/etc/systemd/system/klipper.service.d/q2-klipper-mlock.conf": {
+   "source": "files/q2-klipper-mlock.conf"
+  }
+ },
+ "actions": [
+  [
+   "systemctl",
+   "daemon-reload"
+  ]
+ ],
+ "restart": [
+  "klipper"
+ ],
+ "note": "When another program takes most of the 512 MB, the kernel swaps out the parts of Klipper it is not touching and drops its code pages; Klipper then waits for them when it needs them (Valve Oil measured a 3.4 s freeze that slipped X and Y on a Max 4, and 143-363 ms late timers on a Plus 5 until Klipper was locked). On the owner's Q2 (02.04, 15.12.2026) Klipper had 36 MB resident and 9 MB already in swap, with the AI service using up to 192 MB. The module calls mlockall(MCL_CURRENT|MCL_FUTURE|MCL_ONFAULT) once at Klipper's start and raises the service's LimitMEMLOCK (64 kB on stock) to infinity. It changes no printing behaviour, adds no setting, and if the lock fails (limit too low, kernel without MCL_ONFAULT) it logs the reason to klippy.log and Klipper runs as before. The locked memory (about 40-60 MB) is no longer available to the AI service, which will swap a little more. The existing OOM scores stay (Klipper -300, AI +500). Not yet tried on a printer. Remove by uninstalling the module."
+}

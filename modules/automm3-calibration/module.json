@@ -1,0 +1,19 @@
+{
+ "id": "automm3-calibration",
+ "group": "Printing and movement",
+ "short": "Automm3: flow and pressure-advance calibration",
+ "order": 140,
+ "default": false,
+ "title": "Automm3AdaptivePA (by Buddman69): measures a filament's maximum flow and pressure advance with the toolhead load cell, optional",
+ "question": "Add the Automm3 calibration (QIDI_AUTO_CALIBRATE_BED)? It heats the nozzle, lowers the bed and extrudes about 1-2 g of filament into the air, about 12 minutes, only when YOU start it. The code is downloaded from its author's GitHub (pinned version, SHA-256 checked), personal use only. First tried on a Q2 on 15.12.2026. Installing changes nothing by itself: the measurement is a separate test that YOU run later (steps: docs/FIXES.md, row automm3-calibration). During it a tangle of filament (\"spaghetti\") falls on the bed - that is normal, do not be afraid, you just pick it up afterwards.",
+ "sources": "sources.json",
+ "files": {
+  "/home/qidi/printer_data/config/klipper-macros-qd/qidi_calibration_q2.cfg": {
+   "source": "files/qidi_calibration_q2.cfg"
+  }
+ },
+ "restart": [
+  "klipper"
+ ],
+ "note": "Automm3AdaptivePA (github.com/Buddman69/Automm3AdaptivePA, PolyForm Strict 1.0.0: own use only, no redistribution) is NOT stored in this repository; tools/sources.py downloads the 10 Q2 files from the pinned commit 49a2b4c and checks each SHA-256. Nothing runs by itself: after the install Klipper has the commands QIDI_AUTO_CALIBRATE_BED [DRY=1] [TEMP=] and QIDI_CALIBRATE; DRY=1 prints the plan and moves nothing. A real run needs the owner at the printer (heats, lowers the bed to Z200, extrudes filament into the air - it lands on the bed, remove it). Results are written to /home/qidi/printer_data/qidi_pa/ and can be put into OrcaSlicer (pressure advance, adaptive PA table, max volumetric speed). Tried once on the owner's Q2 (02.04) on 15.12.2026 with SUNLU PETG at 255 C: max flow 13.5 mm3/s, PA 0.040-0.062; the author has no Q2 and calls it untested. This module's cfg leaves out the author's qidi_cs_* diagnostic sections and has no self-updater. Remove by uninstalling the module. THE TEST (done by the user after the install, never by the installer): printer idle, bed empty, the filament to measure loaded, you stay at the printer for about 20 minutes. In the Fluidd console first type QIDI_AUTO_CALIBRATE_BED DRY=1 (only prints the plan, nothing heats or moves), then QIDI_AUTO_CALIBRATE_BED TEMP=<nozzle temperature of that filament>. The nozzle heats, the bed goes down to Z200 and about 1-2 g of filament is pushed out into the air; it falls on the bed as a tangle (spaghetti) - this is expected, not a fault; wait for the end, then pick the tangle up. Results: /home/qidi/printer_data/qidi_pa/."
+}

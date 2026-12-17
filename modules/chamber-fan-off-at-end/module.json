@@ -1,0 +1,23 @@
+{
+ "id": "chamber-fan-off-at-end",
+ "group": "Printing and movement",
+ "short": "Chamber fan off after a print",
+ "order": 123,
+ "title": "The chamber circulation fan goes off when a print ends (QIDI left it running)",
+ "files": {
+  "/home/qidi/printer_data/config/klipper-macros-qd/gcode_macro.cfg": {
+   "base": "printer",
+   "stock_sha256": "6c7cca893f4d57f9c170fca90bf3c30fbf821ba25ea3e9a789898a1988d33927",
+   "edits": [
+    [
+     "    # M106 P3 S0\n    DISABLE_BOX_HEATER\n",
+     "    M106 P3 S0  # q2-chamber-fan-off-at-end: QIDI has this line commented out; the fan goes off at the end of every print\n    DISABLE_BOX_HEATER\n"
+    ]
+   ]
+  }
+ },
+ "restart": [
+  "klipper"
+ ],
+ "note": "Part of every install since 15.12.2026. QIDI's PRINT_START switches the chamber circulation fan (M106 P3) on at 100 % when the print has no heated chamber, and PRINT_END has the line that would switch it off commented out (CANCEL_PRINT has it). OrcaSlicer sends nothing for this fan when the filament's air filtration is off, so after a finished print the fan kept running (read from the G-code of a PETG print; not observed on a stock printer). This module un-comments the line: the fan goes off at the end of every print, whichever slicer made the file. It replaces the same line that the Orca profiles '(Tweaked)' had at the end of their end G-code; those profiles now use OrcaSlicer's own end G-code. Someone who wants to keep the chamber closed after a print (ASA, say) puts a wait (G4 P600000) in front of PRINT_END in their own end G-code; the fan then runs until the wait is over. The heater of the chamber is switched off at the end by QIDI's and Orca's code in any case. Uninstall restores QIDI's line."
+}
