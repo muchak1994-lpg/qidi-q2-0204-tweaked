@@ -9,8 +9,8 @@
 #   video <name>      send the timelapse of that print (q2_notify_video.sh runs in the background)
 #   photo             send the camera picture now, in any state: a dark chamber is lit for it
 #   photo drying      the same, asked for from a drying message
-#   stop N            the "Stop print" button of the messages of print number N: only ASKS "Stop the print?" (with a picture
-#                     and a "Yes, stop" button), nothing is stopped
+#   stop N            the "Stop print" button of the messages of print number N: only ASKS "Stop the print?" (no picture, so it
+#                     comes at once; with a "Yes, stop" button), nothing is stopped
 #   stop yes N        that "Yes, stop" button: cancels the print, while it runs (printing or paused) and is print number N
 #   update install    the "Install" button of the new-version message: TWEAKED_UPDATE CONFIRM=YES, not during a print
 #   update later      its "Not now" button: closes the update window in Fluidd, nothing else
@@ -152,8 +152,9 @@ stop_print() {
     if [ "$1" = "ask" ]; then
         name=$(print_file)
         [ -n "$name" ] || name="the print"
-        shoot "$name
-Stop it for good?" photo "Stop the print?" "Yes, stop=stop yes $2"
+        # No picture on purpose (owner 18.12): the question must come at once, never wait for a picture that is being taken.
+        $SEND "Stop the print?" "$name
+Stop it for good?" --prio 3 --action "Yes, stop=stop yes $2" >/dev/null 2>&1
     elif [ "$state" = "paused" ] && alarm_window; then
         gcode "TWEAKED_ALARM_TAP%20ACTION%3Dcancel"          # the window of an AI alarm: its own button, as above
     else

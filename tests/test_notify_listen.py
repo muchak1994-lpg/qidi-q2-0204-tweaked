@@ -304,7 +304,7 @@ class ListenTests(unittest.TestCase):
                 (call,) = self.sends(calls)
                 self.assertEqual(call[0], "Stop the print?")
                 self.assertIn("hdd500.gcode", call[1])
-                self.assertRegex(call[call.index("--attach") + 1], r"q2_notify_photo\.\w+\.jpg$")
+                self.assertNotIn("--attach", call)       # no picture (owner 18.12): it must never wait for one
                 self.assertEqual([call[i + 1] for i, w in enumerate(call) if w == "--action"], ["Yes, stop=stop yes 7"])
                 for f in (self.log, Path(str(self.log) + ".conn")):
                     f.unlink()
