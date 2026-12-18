@@ -149,7 +149,7 @@ Co dostajesz:
 
 | Profil | Co zmienia względem profilu QIDI dla Q2 |
 |---|---|
-| `Qidi Q2 0.2 / 0.4 / 0.6 / 0.8 nozzle (Tweaked)` (drukarki) | Podnoszenie Z **Normal Lift** zamiast Auto (Auto unosi w spirali nad modelem i może zostawić kolce) oraz wentylator komory ustawiany na pierwszej warstwie wg typu filamentu. Kod końca druku jest z Orki; wentylator komory gasi drukarka (moduł `chamber-fan-off-at-end`). |
+| `Qidi Q2 0.2 / 0.4 / 0.6 / 0.8 nozzle (Tweaked)` (drukarki) | Podnoszenie Z **Normal Lift** zamiast Auto (Auto unosi w spirali nad modelem i może zostawić kolce) oraz wentylator komory ustawiany na pierwszej warstwie wg typu filamentu. Kod końca druku jest z Orki; wentylator komory gasi drukarka (moduł `end-guard`). |
 | `[TL] ...` (22 profile procesu, po jednym na każdy profil QIDI Q2) | Timelapse **płynny**: głowica do każdego zdjęcia odjeżdża do tyłu, z wieżą 35 mm. OrcaSlicer wyszarza ustawienie Timelapse dla drukarek innych niż Bambu Lab („This setting requires a Bambu Lab printer”, sprawdzone w jego kodzie, v2.5.4 i main), więc te procesy niosą tę wartość same; przy cięciu jest używana. Gdy nie nagrywasz timelapse, wybierz proces **bez** `[TL]` — odjazdy wydłużają każdą warstwę. |
 | `<filament> (Tweaked)` (filamenty) | Wentylator komory według materiału — niżej. Dodawane dla filamentów włączonych w twojej Orce; pozostałe możesz zaimportować. |
 

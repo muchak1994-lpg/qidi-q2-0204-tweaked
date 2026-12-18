@@ -121,30 +121,33 @@ class NotifyMacroTests(unittest.TestCase):
                 self.assertEqual(self.sent[0][0], "Print paused: " + expected)
 
     def test_pause_message_has_picture_and_buttons_and_high_priority(self):
+        self.printer["q2_print_start"]["job"] = 1796000123      # the number of the print: its start second
         self.pause()
         self.run_tick()
         f = self.sent[0]
         self.assertEqual(f[1], "hdd500.gcode\\nLayer 12/100")        # \n as two characters: the sender converts it
         self.assertEqual(f[2], "5")
         self.assertEqual(f[5], "http://127.0.0.1/webcam/?action=snapshot")
-        self.assertEqual(f[6:9], ["Resume=resume", "Cancel=cancel", "Get a photo=photo"])
+        self.assertEqual(f[6:9], ["Resume=resume 1796000123", "Cancel=cancel 1796000123", "Get a photo=photo"])
 
     def test_the_foreign_object_pause_has_the_buttons_of_the_screen_window(self):
         # 30.11.2026: the names in ntfy must be the names of the buttons in the printer's window (the listener still gets resume/cancel).
         # 01.12.2026: and in the same order, Stop on the left.
+        self.printer["q2_print_start"]["job"] = 1796000123
         self.ai_alarm("foreign")
         self.pause()
         self.run_tick()
         f = self.sent[0]
         self.assertEqual(f[0], "Print paused: AI foreign object")
-        self.assertEqual(f[6:9], ["Stop Printing=cancel", "Continue Printing=resume", "Get a photo=photo"])
+        self.assertEqual(f[6:9], ["Stop Printing=cancel 1796000123", "Continue Printing=resume 1796000123", "Get a photo=photo"])
 
     def test_the_spaghetti_pause_has_the_same_buttons(self):
+        self.printer["q2_print_start"]["job"] = 1796000123
         self.ai_alarm("noodle")
         self.pause()
         self.run_tick()
         self.assertEqual(self.sent[0][0], "Print paused: AI spaghetti")
-        self.assertEqual(self.sent[0][6:9], ["Stop Printing=cancel", "Continue Printing=resume", "Get a photo=photo"])
+        self.assertEqual(self.sent[0][6:9], ["Stop Printing=cancel 1796000123", "Continue Printing=resume 1796000123", "Get a photo=photo"])
 
     def test_light_is_switched_on_and_given_time_before_the_picture(self):
         self.pause()

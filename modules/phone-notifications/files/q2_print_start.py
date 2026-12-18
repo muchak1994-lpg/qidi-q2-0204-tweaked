@@ -6,8 +6,8 @@
 # minutes and the 15 s tick of the notifications waits behind it (printer, 01.12.2026: file started 16:45:33, message
 # 16:52:40). Only during the plate check before it is the queue free, and that check does not run on every printer.
 # This object looks at print_stats 4 times a second, which needs no G-code queue. For a new print it starts the sender in
-# the background (never waiting for it) and tells the macros: printer.q2_print_start.job (counts the prints since Klipper
-# started) and .name (the macros need both when a print is cancelled before their tick has seen it).
+# the background (never waiting for it) and tells the macros: printer.q2_print_start.job (the number of the print: the second
+# it started, seconds since 1970; no counter, so a restart of Klipper cannot bring an old number back) and .name (the macros need both when a print is cancelled before their tick has seen it).
 # Both messages carry the buttons "Get a photo" and "Stop print" (= "stop <job>": the listener asks "Stop the print?" and only
 # a "Yes" cancels, and only while this print is the one that runs).
 # It also says "Print resumed" when a paused print goes on: the same watch, so that a short pause is not missed.
@@ -15,6 +15,7 @@
 
 import logging
 import subprocess
+import time
 
 PERIOD = 0.25   # seconds between two looks
 SEND = '/home/qidi/q2-notify/q2_notify_send.sh'
@@ -26,6 +27,7 @@ class Q2PrintStart:
         self.printer = config.get_printer()
         self.reactor = self.printer.get_reactor()
         self.popen = subprocess.Popen
+        self.clock = time.time
         self.running = False    # a print was running or paused at the last look
         self.paused = False     # it was paused at the last look
         self.job = 0
@@ -60,7 +62,7 @@ class Q2PrintStart:
             return              # nothing new: a pause and its end are the same print
         name = str(stats['filename'] or '').split('/')[-1]   # as the macros do
         self.name = ''.join(c for c in name if c not in DROP and c >= ' ') or 'print'
-        self.job += 1
+        self.job = max(int(self.clock()), self.job + 1)   # the second it started; never the same twice, even if the clock is set back
         sdcard = self.printer.lookup_object('virtual_sdcard', None)
         if getattr(sdcard, '_printer_off_power_resume', None) is not None:
             return              # going on after a power cut: this print was announced before

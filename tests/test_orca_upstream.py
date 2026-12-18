@@ -4,7 +4,7 @@
 """Look at OrcaSlicer's own Q2 profile before a release (needs the internet, so it is skipped unless asked for).
 
 Our "(Tweaked)" machine profiles set only z_hop_types and before_layer_change_gcode; the end G-code is OrcaSlicer's own,
-and the chamber fan is switched off by the printer (module chamber-fan-off-at-end). If OrcaSlicer starts to set one of
+and the chamber fan is switched off by the printer (module end-guard). If OrcaSlicer starts to set one of
 these itself, our copy would override its own; this test then says so.
 
 Run:  Q2_CHECK_ORCA=1 python tests/test_orca_upstream.py          (the newest OrcaSlicer, branch main)

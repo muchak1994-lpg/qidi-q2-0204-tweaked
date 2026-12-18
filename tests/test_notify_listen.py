@@ -141,17 +141,56 @@ class ListenTests(unittest.TestCase):
         return [c["video"] for c in calls if "video" in c]
 
     def test_resume_only_when_paused(self):
-        self.assertEqual(self.posts(self.listen(["resume"], state="paused")), ["resume"])
+        self.assertEqual(self.posts(self.listen(["resume 7"], state="paused")), ["resume"])
         self.log.unlink()
-        self.assertEqual(self.posts(self.listen(["resume"], state="printing")), [])
+        self.assertEqual(self.posts(self.listen(["resume 7"], state="printing")), [])
 
     def test_cancel_only_when_paused(self):
-        self.assertEqual(self.posts(self.listen(["cancel"], state="paused")), ["cancel"])
+        self.assertEqual(self.posts(self.listen(["cancel 7"], state="paused")), ["cancel"])
         self.log.unlink()
-        self.assertEqual(self.posts(self.listen(["cancel"], state="printing")), [])
+        self.assertEqual(self.posts(self.listen(["cancel 7"], state="printing")), [])
 
     def test_resume_twice_second_is_noop(self):
-        self.assertEqual(self.posts(self.listen(["resume", "resume"], state="paused")), ["resume"])
+        self.assertEqual(self.posts(self.listen(["resume 7", "resume 7"], state="paused")), ["resume"])
+
+    # The owner, 18.12.2026: Resume / Cancel / Continue / Stop of the pause message count only for the print they were
+    # sent for, like the Stop button of a running print. The number is the second the print started (10 digits).
+    def test_resume_and_cancel_of_another_print_do_nothing_and_say_so(self):
+        for line in ("resume 6", "resume 8", "cancel 6", "cancel 8"):
+            with self.subTest(line):
+                calls = self.listen([line], state="paused")
+                self.assertEqual(self.posts(calls), [])
+                self.assertEqual(self.scripts(calls), [])
+                (call,) = self.sends(calls)
+                self.assertEqual(call[0], "Not done")
+                self.assertIn("another print", call[1])
+                self.assertNotIn("--action", call)
+                for f in (self.log, Path(str(self.log) + ".conn")):
+                    f.unlink()
+
+    def test_resume_and_cancel_without_a_number_are_the_buttons_of_an_old_message_and_do_nothing(self):
+        calls = self.listen(["resume", "cancel"], state="paused")
+        self.assertEqual(self.posts(calls), [])
+        self.assertEqual([c[0] for c in self.sends(calls)], ["Not done", "Not done"])
+
+    def test_the_number_of_a_print_is_ten_digits_long(self):
+        self.extra_env = {"FAKE_JOB": "1796000123"}
+        self.assertEqual(self.posts(self.listen(["resume 1796000123"], state="paused")), ["resume"])
+        self.log.unlink()
+        (self.dir / "log.jsonl.conn").unlink()
+        self.assertEqual(self.posts(self.listen(["stop yes 1796000123"], state="printing")), ["cancel"])
+
+    def test_resume_and_cancel_with_a_broken_number_are_ignored(self):
+        bad = ["resume 07", "resume 0", "resume x", "resume 7 7", "resume  7", "cancel 7;x", "cancel -1", "cancel 7x",
+               "resume 1234567890123", "RESUME 7"]
+        calls = self.listen(bad, state="paused")
+        self.assertEqual(self.posts(calls), [])
+        self.assertEqual(self.sends(calls), [])
+
+    def test_a_job_number_that_cannot_be_read_resumes_nothing(self):
+        self.extra_env = {"FAKE_JOB": "0"}
+        self.assertEqual(self.posts(self.listen(["resume 0", "cancel 0"], state="paused")), [])
+
 
     @staticmethod
     def scripts(calls):
@@ -247,7 +286,7 @@ class ListenTests(unittest.TestCase):
 
     def test_disabled_does_nothing(self):
         self.conf.write_text("ENABLED=0\nNTFY_SERVER=https://ntfy.example\nEVENTS_TOPIC=ev\nCMD_TOPIC=cmd\n")
-        self.assertEqual(self.listen(["resume"]), [])
+        self.assertEqual(self.listen(["resume 7"]), [])
 
 
     # The STOP button of the messages of a running print (the owner, 14.12.2026): the button asks "Stop the print?" with a
@@ -353,7 +392,7 @@ class AlarmWindowTests(ListenTests):
                     with self.subTest((kind, word, tap)):
                         self.alarm(kind, FAKE_TAP=tap)
                         self.screen = "0"
-                        calls = self.listen([word], state="paused")
+                        calls = self.listen(["%s 7" % word], state="paused")
                         self.assertEqual(self.order(calls), ["TWEAKED_ALARM_TAP ACTION=%s" % word])
                         self.assertEqual(self.posts(calls), [])
                         self.log.unlink()
@@ -361,13 +400,13 @@ class AlarmWindowTests(ListenTests):
 
     def test_the_screen_program_is_asked_only_for_an_alarm_window(self):
         self.extra_env = {"FAKE_ALARM": "", "FAKE_AI_PAUSE": "0", }
-        calls = self.listen(["resume"], state="paused")
+        calls = self.listen(["resume 7"], state="paused")
         self.assertNotIn("TWEAKED_ALARM_TAP ACTION=resume", self.order(calls))
         self.assertEqual(self.posts(calls), ["resume"])
 
     def test_nothing_is_asked_when_the_print_is_not_paused(self):
         self.alarm()
-        calls = self.listen(["resume", "cancel"], state="printing")
+        calls = self.listen(["resume 7", "cancel 7"], state="printing")
         self.assertEqual(self.order(calls), [])
         self.assertEqual(self.posts(calls), [])
 
@@ -376,14 +415,14 @@ class AlarmWindowTests(ListenTests):
 
     def plain_call_only(self, alarm, ai_pause="1"):
         self.extra_env = {"FAKE_ALARM": alarm, "FAKE_AI_PAUSE": ai_pause}
-        calls = self.listen(["cancel"], state="paused")
+        calls = self.listen(["cancel 7"], state="paused")
         self.assertEqual(self.touches(calls), [])
         self.assertEqual(self.posts(calls), ["cancel"])
 
     def test_the_button_is_pressed_although_the_ai_has_cleared_its_record(self):
         # 01.12.2026: 1 s after the pause the record said status=0 while the window stayed on the screen.
         self.extra_env = {"FAKE_ALARM": "foreign=0 status=0 time=1796115774", "FAKE_AI_PAUSE": "1"}
-        calls = self.listen(["cancel"], state="paused")
+        calls = self.listen(["cancel 7"], state="paused")
         self.assertEqual(self.order(calls), ["TWEAKED_ALARM_TAP ACTION=cancel"])
         self.assertEqual(self.posts(calls), [])
 

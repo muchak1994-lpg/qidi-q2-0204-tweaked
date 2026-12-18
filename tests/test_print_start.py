@@ -100,11 +100,16 @@ def load():
     return module
 
 
+T0 = 1796000000      # the clock of the tests (seconds since 1970): the number of a print is the second it started
+
+
 class PrintStartTests(unittest.TestCase):
     def setUp(self):
         self.printer = Printer()
         self.module = load()
         self.watch = self.module.load_config(Config(self.printer))
+        self.now = T0
+        self.watch.clock = lambda: self.now
         self.calls, self.senders = [], []
         self.watch.popen = self.popen
         self.printer.handlers["klippy:ready"]()
@@ -139,8 +144,45 @@ class PrintStartTests(unittest.TestCase):
         self.look("printing", "hdd500.gcode.3mf")
         (args, kw), = self.calls
         self.assertEqual(args, ["sh", SENDER_ON_PRINTER, "Print started", "hdd500.gcode.3mf\n@@LAYERS@@\n@@EST:0@@",
-                                "--prio", "3", "--action", "Get a photo=photo", "--action", "Stop print=stop 1"])
-        self.assertEqual(self.status(), {"job": 1, "name": "hdd500.gcode.3mf"})
+                                "--prio", "3", "--action", "Get a photo=photo", "--action", "Stop print=stop %d" % T0])
+        self.assertEqual(self.status(), {"job": T0, "name": "hdd500.gcode.3mf"})
+
+    def test_the_number_of_a_print_is_the_second_it_started_and_no_counter(self):
+        # the owner, 18.12.2026: nothing to count; after a restart of Klipper a counter began at 1 again, so an old button
+        # of the phone ("stop 1") would have fitted the first print of the new run. A second does not repeat.
+        self.now = T0 + 90
+        self.look("printing", "a.gcode")
+        self.assertEqual(self.status()["job"], T0 + 90)
+        self.look("cancelled")
+        self.look("standby", "")
+        self.now = T0 + 5000
+        self.look("printing", "b.gcode")
+        self.assertEqual(self.status()["job"], T0 + 5000)
+
+    def test_two_prints_in_one_second_or_a_clock_that_goes_back_still_get_different_numbers(self):
+        self.look("printing", "a.gcode")
+        self.look("cancelled")
+        self.look("standby", "")
+        self.look("printing", "b.gcode")
+        self.look("cancelled")
+        self.look("standby", "")
+        self.now = T0 - 3600                  # the clock was set back (time sync after the start of the printer)
+        self.look("printing", "c.gcode")
+        self.assertEqual(self.status()["job"], T0 + 2)
+
+    def test_a_restart_of_klipper_does_not_bring_the_old_number_back(self):
+        self.look("printing", "a.gcode")
+        first = self.status()["job"]
+        self.now = T0 + 600                   # Klipper started again: a new object, its memory is empty
+        printer = Printer()
+        watch = load().load_config(Config(printer))
+        watch.clock = lambda: self.now
+        watch.popen = self.popen
+        printer.handlers["klippy:ready"]()
+        printer.objects["print_stats"].state, printer.objects["print_stats"].filename = "printing", "a.gcode"
+        printer.reactor.timers[0][0](101.0)
+        self.assertNotEqual(watch.get_status(0)["job"], first)
+        self.assertEqual(watch.get_status(0)["job"], T0 + 600)
 
     def test_the_sender_runs_by_itself_and_cannot_block_klipper(self):
         self.look("printing", "a.gcode")
@@ -158,7 +200,7 @@ class PrintStartTests(unittest.TestCase):
         for state in ("printing", "paused", "paused", "printing", "paused", "printing", "printing"):
             self.look(state)
         self.assertEqual(self.titles(), ["Print started", "Print resumed", "Print resumed"])
-        self.assertEqual(self.status()["job"], 1)
+        self.assertEqual(self.status()["job"], T0)
 
     def test_the_resume_message_names_the_print_offers_a_picture_and_brings_none(self):
         # the owner, 12.12.2026: to be sure that the print really goes on; the lamp flashes only if a picture is asked for
@@ -167,7 +209,7 @@ class PrintStartTests(unittest.TestCase):
         self.look("printing")
         args, kw = self.calls[-1]
         self.assertEqual(args, ["sh", SENDER_ON_PRINTER, "Print resumed", "a.gcode", "--prio", "3",
-                                "--action", "Get a photo=photo", "--action", "Stop print=stop 1"])
+                                "--action", "Get a photo=photo", "--action", "Stop print=stop %d" % T0])
         self.assertEqual(kw["stdout"], subprocess.DEVNULL)
 
     def test_the_stop_button_carries_the_number_of_its_print(self):
@@ -179,7 +221,7 @@ class PrintStartTests(unittest.TestCase):
         self.look("paused")
         self.look("printing")
         self.assertEqual([c[0][-1] for c in self.calls],
-                         ["Stop print=stop 1", "Stop print=stop 2", "Stop print=stop 2"])
+                         ["Stop print=stop %d" % T0, "Stop print=stop %d" % (T0 + 1), "Stop print=stop %d" % (T0 + 1)])
 
     def test_a_print_ended_from_its_pause_is_not_announced_as_resumed(self):
         self.look("printing", "a.gcode")
@@ -194,12 +236,12 @@ class PrintStartTests(unittest.TestCase):
         self.look("standby", "")
         self.look("printing", "b.gcode")
         self.assertEqual([c[0][3].split("\n")[0] for c in self.calls], ["a.gcode", "b.gcode"])
-        self.assertEqual(self.status(), {"job": 2, "name": "b.gcode"})
+        self.assertEqual(self.status(), {"job": T0 + 1, "name": "b.gcode"})
 
     def test_the_name_is_kept_after_the_printer_has_wiped_it(self):
         self.look("printing", "a.gcode")
         self.look("standby", "")
-        self.assertEqual(self.status(), {"job": 1, "name": "a.gcode"})
+        self.assertEqual(self.status(), {"job": T0, "name": "a.gcode"})
 
     def test_a_print_first_seen_paused_counts_once(self):
         self.look("paused", "a.gcode")
@@ -215,7 +257,7 @@ class PrintStartTests(unittest.TestCase):
         self.look("paused")
         self.look("printing")
         self.assertEqual(self.titles(), ["Print resumed"])
-        self.assertEqual(self.status(), {"job": 1, "name": "a.gcode"})
+        self.assertEqual(self.status(), {"job": T0, "name": "a.gcode"})
 
     def test_a_name_that_would_break_the_macros_is_cleaned(self):
         self.look("printing", "models/Wieża \"v2\" #1; x*y's a\\b\t.gcode")
@@ -238,7 +280,7 @@ class PrintStartTests(unittest.TestCase):
         self.assertGreater(wake, self.printer.reactor.now)
         self.look()
         self.assertEqual(len(attempts), 1)
-        self.assertEqual(self.status()["job"], 1)
+        self.assertEqual(self.status()["job"], T0)
 
     def test_a_missing_printer_object_is_logged_once_and_never_raised(self):
         del self.printer.objects["print_stats"]
@@ -294,6 +336,7 @@ class PrintStartWithTheRealSenderTests(unittest.TestCase):
             module = load()
             module.SEND = str(SEND)
             watch = module.load_config(Config(printer))
+            watch.clock = lambda: T0
             printer.handlers["klippy:ready"]()
             printer.objects["print_stats"].state = "printing"
             printer.objects["print_stats"].filename = "Wieża 12mm | v2.gcode.3mf"
@@ -306,7 +349,7 @@ class PrintStartWithTheRealSenderTests(unittest.TestCase):
         self.assertEqual(body["message"], "Wieża 12mm | v2.gcode.3mf\n192 layers\n"
                                           "estimated 59 min + preparing, done after 02:46")
         self.assertEqual([(a["label"], a["body"]) for a in body["actions"]],
-                         [("Get a photo", "photo"), ("Stop print", "stop 1")])
+                         [("Get a photo", "photo"), ("Stop print", "stop %d" % T0)])
         self.assertEqual([a["clear"] for a in body["actions"]], [False, False])    # the question comes in a second message
 
 

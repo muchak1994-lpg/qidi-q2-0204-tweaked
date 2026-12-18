@@ -4,8 +4,8 @@
 #
 # Reads the ntfy command channel ($NTFY_SERVER/$CMD_TOPIC/raw, one message body per line) and understands exactly these
 # commands; everything else is ignored:
-#   resume            resume the print   (only while the print is paused)
-#   cancel            cancel the print   (only while the print is paused)
+#   resume N          resume the print   (only while the print is paused, and is print number N)
+#   cancel N          cancel the print   (only while the print is paused, and is print number N)
 #   video <name>      send the timelapse of that print (q2_notify_video.sh runs in the background)
 #   photo             send the camera picture now, in any state: a dark chamber is lit for it
 #   photo drying      the same, asked for from a drying message
@@ -14,8 +14,10 @@
 #   stop yes N        that "Yes, stop" button: cancels the print, while it runs (printing or paused) and is print number N
 #   update install    the "Install" button of the new-version message: TWEAKED_UPDATE CONFIRM=YES, not during a print
 #   update later      its "Not now" button: closes the update window in Fluidd, nothing else
-# N is the number q2_print_start.py gives every print (printer.q2_print_start.job); a button of an older print says "Not
-# stopped" and does nothing (the owner, 14.12.2026: the button counts only for the print it was sent for).
+# N is the number q2_print_start.py gives every print (printer.q2_print_start.job = the second the print started, 10 digits);
+# a button of an older print says "Not stopped" / "Not done" and does nothing (the owner, 14.12.2026: the button counts only
+# for the print it was sent for; 18.12.2026: the same for Resume / Cancel / Continue / Stop of a pause message). A plain
+# "resume" / "cancel" (the button of a message from before this) does nothing either and says so.
 # resume/cancel go to Moonraker on this printer (127.0.0.1); the state is read first, so a command delivered twice (the
 # listener reconnects) does nothing the second time.
 # While the window of an AI alarm (foreign object, spaghetti) is on the printer's screen, Resume/Cancel press ITS button
@@ -72,7 +74,7 @@ print_file() {
         | sed -n 's/.*"filename": *"\([^"]*\)".*/\1/p' | head -n 1
 }
 
-print_job() {       # the number of the print that runs (or ran last): q2_print_start.py counts them; 0 = not known
+print_job() {       # the number of the print that runs (or ran last): the second it started (q2_print_start.py); 0 = not known
     n=$($CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?q2_print_start=job" 2>/dev/null \
         | sed -n 's/.*"job": *\([0-9][0-9]*\).*/\1/p' | head -n 1)
     printf '%s' "${n:-0}"
@@ -162,13 +164,26 @@ Stop it for good?" photo "Stop the print?" "Yes, stop=stop yes $2"
 handle() {
     line=$(printf '%s' "$1" | tr -d '\r')
     case "$line" in
-        resume|cancel)
+        resume|cancel|"resume "*|"cancel "*)
+            word=${line%% *}
+            num=""
+            case "$line" in *" "*) num=${line#* } ;; esac
+            case "$num" in 0*|*[!0-9]*) return 0 ;; esac       # empty = the button of an older message, handled below
+            [ "${#num}" -le 12 ] || return 0
             [ "$(print_state)" = "paused" ] || return 0
-            if alarm_window; then
-                gcode "TWEAKED_ALARM_TAP%20ACTION%3D$line"
+            if [ -z "$num" ]; then
+                $SEND "Not done" "That button belongs to an older message. Use the buttons of the newest one." --prio 3 >/dev/null 2>&1
                 return 0
             fi
-            [ "$(print_state)" = "paused" ] && $CURL -s --max-time 10 -X POST "$MOONRAKER/printer/print/$line" >/dev/null 2>&1
+            if [ "$(print_job)" != "$num" ]; then
+                $SEND "Not done" "That button belongs to another print." --prio 3 >/dev/null 2>&1
+                return 0
+            fi
+            if alarm_window; then
+                gcode "TWEAKED_ALARM_TAP%20ACTION%3D$word"
+                return 0
+            fi
+            [ "$(print_state)" = "paused" ] && $CURL -s --max-time 10 -X POST "$MOONRAKER/printer/print/$word" >/dev/null 2>&1
             ;;
         photo)
             name=$(print_file)
@@ -185,7 +200,7 @@ handle() {
                 *) word=ask; num=$rest ;;
             esac
             case "$num" in ""|0*|*[!0-9]*) return 0 ;; esac
-            [ "${#num}" -le 9 ] || return 0
+            [ "${#num}" -le 12 ] || return 0
             stop_print "$word" "$num"
             ;;
         "update install")    # the updater itself sends how it ended

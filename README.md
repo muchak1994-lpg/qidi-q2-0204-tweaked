@@ -150,7 +150,7 @@ What you get:
 
 | Profile | What it changes against QIDI's own Q2 profile |
 |---|---|
-| `Qidi Q2 0.2 / 0.4 / 0.6 / 0.8 nozzle (Tweaked)` (printers) | Z-hop type **Normal Lift** instead of Auto (Auto lifts in a spiral over the model and can leave spikes), and the chamber fan set at the first layer from the filament type. The end G-code is OrcaSlicer's own; the chamber fan is switched off by the printer (module `chamber-fan-off-at-end`). |
+| `Qidi Q2 0.2 / 0.4 / 0.6 / 0.8 nozzle (Tweaked)` (printers) | Z-hop type **Normal Lift** instead of Auto (Auto lifts in a spiral over the model and can leave spikes), and the chamber fan set at the first layer from the filament type. The end G-code is OrcaSlicer's own; the chamber fan is switched off by the printer (module `end-guard`). |
 | `[TL] ...` (22 processes, one per QIDI Q2 process) | Timelapse **Smooth**: the head parks at the back for every photo, with a 35 mm prime tower. OrcaSlicer greys out the Timelapse setting for printers other than Bambu Lab ("This setting requires a Bambu Lab printer", checked in its source, v2.5.4 and main), so these processes carry the value themselves; it is used when slicing. Pick a process **without** `[TL]` when you do not record a timelapse — the parking costs time on every layer. |
 | `<filament> (Tweaked)` (filaments) | Chamber fan per material — see below. Added for the filaments enabled in your OrcaSlicer; the others you can import. |
 

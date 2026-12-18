@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `chamber-fan-off-at-end` **removed** (it was new in 1.5.1): `end-guard` already switches the chamber circulation fan off after every print, whichever slicer made the file. The un-commented line in `PRINT_END` stays on printers that have 1.5.1 (it does the same, harmless). Needs the PC to install (a removed module).
+
 - `fluidd-console-filters`: **a new switch "Hide pressure advance changes"** hides the two lines Klipper prints every time the pressure advance changes (adaptive pressure advance prints them many times a print). Only the display changes. Tested on a PC only (filter list and install/uninstall tests); not yet on the printer.
 
 ## 1.5.1 - 2026-12-17
