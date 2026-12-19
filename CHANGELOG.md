@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.5.3 - 2026-12-19
+**Install once from the PC** (`install.bat`): this release adds a module, and the update button cannot add modules.
 
 - `qidi-macro-bugs` (new, part of every install): the Box motor is released in a pause (QIDI passed a wrong motor name), and `M204` without its values changes nothing instead of stopping with an error. PC tests only.
+- A step-by-step guide for the optional Automm3 measurement: docs/AUTOMM3.md (AUTOMM3.pl.md).
 
 ## 1.5.2 - 2026-12-18
 **Install once from the PC** (`install.bat`): this release removes a module, and the update button cannot remove modules.
