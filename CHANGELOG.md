@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `qidi-macro-bugs` (new, part of every install): the Box motor is released in a pause (QIDI passed a wrong motor name), and `M204` without its values changes nothing instead of stopping with an error. PC tests only.
+
 ## 1.5.2 - 2026-12-18
 **Install once from the PC** (`install.bat`): this release removes a module, and the update button cannot remove modules.
 

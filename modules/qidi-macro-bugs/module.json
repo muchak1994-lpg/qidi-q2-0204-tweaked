@@ -1,0 +1,26 @@
+{
+ "id": "qidi-macro-bugs",
+ "group": "Printing and movement",
+ "short": "Two QIDI macro errors: M204 and pause with Box",
+ "order": 145,
+ "title": "Two errors in QIDI's macros: M204 without its values, and the Box motor name in PAUSE",
+ "files": {
+  "/home/qidi/printer_data/config/klipper-macros-qd/gcode_macro.cfg": {
+   "base": "printer",
+   "edits": [
+    [
+     "            SET_STEPPER_ENABLE STEPPER='box_stepper '{slot_sync} enable=0\n",
+     "            # q2-tweaked (qidi-macro-bugs): the motor is named after the slot alone; with the\n            # 'box_stepper ' prefix Klipper answers 'Invalid stepper' and the motor stays on.\n            SET_STEPPER_ENABLE STEPPER={slot_sync} enable=0\n"
+    ],
+    [
+     "    {% if params.S is defined %}\n        {% set s = params.S|float %}\n    {% endif %}\n    {% if params.P is defined %}\n    {% if params.T is defined %}\n        {% set s = [params.P|float ,params.T|float] | min %}\n    {% endif %}\n    {% endif %}\n\n    SET_VELOCITY_LIMIT ACCEL={s}\n    SET_VELOCITY_LIMIT ACCEL_TO_DECEL={s/2}\n",
+     "    # q2-tweaked (qidi-macro-bugs): QIDI used s even when neither S nor P with T was given\n    # (bare M204, only P or only T), which stopped with an error. Now nothing is changed, as in Klipper.\n    {% set s = 0.0 %}\n    {% if params.S is defined %}\n        {% set s = params.S|float %}\n    {% endif %}\n    {% if params.P is defined %}\n    {% if params.T is defined %}\n        {% set s = [params.P|float ,params.T|float] | min %}\n    {% endif %}\n    {% endif %}\n\n    {% if s > 0 %}\n    SET_VELOCITY_LIMIT ACCEL={s}\n    SET_VELOCITY_LIMIT ACCEL_TO_DECEL={s/2}\n    {% else %}\n    RESPOND MSG=\"M204: nothing changed, it needs S, or P and T\"\n    {% endif %}\n"
+    ]
+   ]
+  }
+ },
+ "restart": [
+  "klipper"
+ ],
+ "note": "PAUSE passed 'box_stepper slotN' to SET_STEPPER_ENABLE, whose motor names are slot0..slot3: Klipper said 'Invalid stepper' and the Box motor stayed powered during the pause (found by jeanger/qidi-q2-firmware-01.01.03.04-fixes, F18). M204 with no S and not both P and T used a value that was never set and stopped with an error (same source, and pavver/qidi-q2-klipper-config); now it changes nothing and says so. The motor name 'slot0' was confirmed on 02.04 by building QIDI's box_stepper.so on stand-ins (19.12.2026, no Box). Not tried with a Box; M204 not tried on a printer."
+}
