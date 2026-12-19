@@ -17,6 +17,8 @@ guard, load temperature after a hotter filament, drying from Fluidd), Moonraker/
 the missing camera-AI libraries, memory fixes for the AI service (including swap in compressed RAM with a check of its limits, for the tweaked kernel), the printer's screen (view and touch) in Fluidd, and a longer system log.
 **Full list with the problem each one solves: [docs/FIXES.md](docs/FIXES.md).**
 
+Optional flow and pressure-advance measurement (Automm3), step by step: [docs/AUTOMM3.md](docs/AUTOMM3.md).
+
 ## Principles
 
 - **02.04 only.** Every change is checked against the exact 01.01.02.04 files (SHA-256). On any other version the installer refuses to run.

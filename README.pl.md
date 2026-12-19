@@ -17,6 +17,8 @@ Klippera), makra (strażnik bazowania Z, temperatura ładowania po cieplejszym f
 poprawki Moonrakera i Fluidda, stały MAC Ethernetu, brakujące biblioteki AI kamery, poprawki pamięci usługi AI (w tym swap w skompresowanej pamięci RAM z kontrolą jej limitów, dla zmienionego jądra), ekran drukarki we Fluidd (podgląd i dotyk) oraz dłuższy dziennik systemowy.
 **Pełna lista z problemem, który rozwiązuje każdy moduł: [docs/FIXES.pl.md](docs/FIXES.pl.md).**
 
+Opcjonalny pomiar przepływu i pressure advance (Automm3), krok po kroku: [docs/AUTOMM3.pl.md](docs/AUTOMM3.pl.md).
+
 ## Zasady
 
 - **Tylko 02.04.** Każda zmiana jest sprawdzana względem dokładnych plików 01.01.02.04 (SHA-256). Na innej wersji instalator odmawia działania.
