@@ -1,0 +1,22 @@
+{
+ "id": "box-heater-target-limit",
+ "group": "QIDI Box and drying",
+ "short": "Box heater target limit",
+ "order": 112,
+ "title": "QIDI Box heaters: the configured target_max_temp is enforced, as QIDI does for the chamber",
+ "files": {
+  "/home/qidi/klipper/klippy/extras/heaters.py": {
+   "stock_sha256": "aeb8130c23437d680a8a02e3d3f579babbbf25294b1a64d12660086141dd8d00",
+   "edits": [
+    [
+     "        pheaters = self.printer.lookup_object('heaters')\r\n        if self.name == \"heater_generic chamber\" :\r\n",
+     "        pheaters = self.printer.lookup_object('heaters')\r\n        # q2-box-heater-target-limit: QIDI checks target_max_temp for the chamber only; a Box heater gets the same upper limit\r\n        if 'heater_box' in self.name and temp and temp > min(self.target_max_temp, self.max_temp):\r\n            raise self.printer.command_error(\r\n                \"Requested temperature (%.1f) out of range (%.1f:%.1f)\"\r\n                % (temp, max(self.target_min_temp,self.min_temp),min(self.target_max_temp,self.max_temp)))\r\n        if self.name == \"heater_generic chamber\" :\r\n"
+    ]
+   ]
+  }
+ },
+ "restart": [
+  "klipper"
+ ],
+ "note": "QIDI's SET_HEATER_TEMPERATURE checks target_min/max_temp only for the chamber; every other heater, the Box heaters included, only against the physical min_temp/max_temp, although QIDI's box_config.py copies target_max_temp into every Box heater section. The guard is added to that command (an error goes back to whoever sent it: screen, Fluidd, macro) and only for names containing heater_box; 0 (off) and values within the limit are untouched, and without the key the limit stays the physical max_temp. It is not put into Heater.set_temp: homing_heaters, verify_heater and the fans call it from timers, where an error would stop Klipper. What the compiled box_extras.so (ENABLE_BOX_DRY) does inside is not covered; it was not seen. Tested on a PC against QIDI's real heaters.py and stand-ins only: no Box was at hand and the real target_max_temp of a Box is not known. If a drying is refused with 'out of range', the Box configuration's target_max_temp is lower than the temperature asked for: raise it in box.cfg or tell the project."
+}

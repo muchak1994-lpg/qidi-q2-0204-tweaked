@@ -40,7 +40,7 @@
  "/home/qidi/klipper/klippy/extras/fan.py": "2a05c85bef15bd967a640245f3dff553b7743b2d7b425135fb9846ad86112e75",
  "/home/qidi/klipper/klippy/extras/gcode_move.py": "ae034ac62f3e90e5fa33b7c4b58b5b67364a1a1926104a1d8fa6eb09c80579b3",
  "/home/qidi/klipper/klippy/extras/heater_fan.py": "babad1e85fe79e03cb349a4fc19759d834ff34c8de46f59e9897443d497f3828",
- "/home/qidi/klipper/klippy/extras/heaters.py": "869a0671e3ab953fd665b62b3f9e58d03c95acc59a79232965aee76235806ba2",
+ "/home/qidi/klipper/klippy/extras/heaters.py": "6c5848c093dccc10f7b44f4c8f8ebfc08d9aaa747d0bd3cbb1b34ea7afe9807e",
  "/home/qidi/klipper/klippy/extras/pause_resume.py": "8d0e9e2988db900b397665aa3d9f187834ab9419dfe7e3ccf31c712c7811c0fb",
  "/home/qidi/klipper/klippy/extras/probe.py": "cfe85cd9c706ef3bd5df33e2c7c4b073c35ebbb8f952a568c74152a08e60ea18",
  "/home/qidi/klipper/klippy/extras/q2_ai_alarm.py": "69bd6bfccb5d84ae9033793f9f8c83e8230a1adf752929c0045ad2ed77c26f07",
