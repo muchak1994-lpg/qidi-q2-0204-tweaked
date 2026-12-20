@@ -10,7 +10,7 @@ Community fixes and small improvements for the **QIDI Q2** 3D printer running fi
 
 ## What it fixes
 
-98 modules (96 installed by default; `phone-notifications` is optional, with `--with`; `kernel-v6` is only a card for the separate kernel step, `--kernel`): screen program (print queue from 03.02, update popup off, a light switched off in a print stays off,
+98 modules (96 installed by default; `phone-notifications` is optional, with `--with`; `kernel-v6` is only a card for the kernel step, which is part of every install in a window, `--kernel no` leaves it out): screen program (print queue from 03.02, update popup off, a light switched off in a print stays off,
 filament drying fixes), Klipper fixes (bed mesh probe retries, homing, fuzzy skin, hotend fan, QIDI Box heaters
 and fan threshold, MCU errors, safe settings saving and more, several from upstream Klipper), macros (Z homing
 guard, load temperature after a hotter filament, drying from Fluidd), Moonraker/Fluidd fixes, stable Ethernet MAC,
@@ -38,7 +38,7 @@ Optional flow and pressure-advance measurement (Automm3), step by step: [docs/AU
 
 > **With TWEAKED installed, do not install any QIDI update - neither online nor from USB.** An update overwrites
 > the configuration, so part of the changes disappears and the printer is left half modified. Go back to full
-> stock first: uninstall (see below), and undo the optional kernel and toolhead firmware if you changed them.
+> stock first: uninstall (see below), and undo the kernel and toolhead firmware if you changed them.
 > Then update. Do not go above 01.01.02.04 if you want to come back to this project: the screen's online update
 > installs the newest QIDI firmware, which cannot be downgraded. Reinstalling QIDI's package from USB to repair
 > a broken printer is a different thing: [docs/RECOVERY.md](docs/RECOVERY.md).

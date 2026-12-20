@@ -2147,8 +2147,11 @@ KERNEL_MODULE = "kernel-v6"
 
 
 def kernel_step(p, mode, image, interactive):
-    """The optional kernel step (tools/kernel.py: recovery partition + start flag). Not part of the optional-module loop:
-    it writes partitions, so it asks its own questions. A problem here is a message, never a failed install."""
+    """The kernel step (tools/kernel.py: recovery partition + start flag), part of every install in a window (mode None;
+    --kernel no leaves it out). The memory fixes of the AI service need this kernel. It writes partitions, so it keeps
+    its own confirmations before the write. A problem here is a message, never a failed install."""
+    if mode is None:
+        mode = "yes" if interactive else "no"  # no one to confirm a partition write (scripted run)
     if mode == "ask" and not interactive:
         mode = "no"  # no one to ask (scripted run)
     if mode == "no":
@@ -2246,9 +2249,10 @@ def main(argv=None):
                     help="install: check the toolhead accelerometer bug, read only (ask = ask in the window)")
     ap.add_argument("--notify", choices=("ask", "yes", "no"), default="ask",
                     help="install: optional phone notifications through ntfy (ask = ask in the window)")
-    ap.add_argument("--kernel", choices=("ask", "yes", "no"), default="ask",
-                    help="install: optional tweaked kernel v6 (recovery partition + start flag; you supply the image; "
-                         "ask = ask in the window, never in a scripted run)")
+    ap.add_argument("--kernel", choices=("ask", "yes", "no"), default=None,
+                    help="install: the tweaked kernel v6 (recovery partition + start flag), part of every install in a "
+                         "window; it still confirms before it writes; the image is found next to the installer or "
+                         "downloaded; ask = ask first; no = leave it out; a scripted run does nothing unless yes")
     ap.add_argument("--kernel-image", help="the kernel image file for --kernel (boot_v6.img; its SHA-256 is checked)")
     ap.add_argument("--orca", choices=("ask", "yes", "no"), default="ask",
                     help="install: add the project's OrcaSlicer profiles on this computer (ask = ask in the window)")

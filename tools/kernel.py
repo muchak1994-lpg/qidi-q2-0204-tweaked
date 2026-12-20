@@ -614,11 +614,65 @@ def _ask(read, question):
         return False
 
 
-INTRO = ("\nOptional: run the printer on the tweaked kernel v6 (swap in compressed RAM, working memory limits).\n"
-         "The kernel image is not included in this release (you supply the file, its SHA-256 is checked). It is written to\n"
+INTRO = ("\nRun the printer on the tweaked kernel v6 (swap in compressed RAM, working memory limits). The memory fixes of the\n"
+         "AI service need it.\n"
+         "The image file boot_v6.img (next to the installer, or downloaded from this project's kernel release, or you give its path;\n"
+         "its size and SHA-256 are checked) is written to\n"
          "the 'recovery' partition, the factory 'boot' stays untouched, a flag in 'misc' makes the printer start it.\n"
          "Copies of recovery and misc (on 03.04 also boot) are saved on this PC first; the old recovery can be put back\n"
          "with 'restore-recovery'. " + POWER_WARNING + "\n")
+
+
+# A release of its own (a pre-release, so it is never the "latest" the printers' updater asks for), not tied to any version:
+IMAGE_URL = "https://github.com/muchak1994-lpg/qidi-q2-0204-tweaked/releases/download/kernel-v6-image/boot_v6.img"
+DOWNLOADED = REPO / "backups" / "kernel-image" / "boot_v6.img"     # where a download is kept (backups/ is not in git)
+
+
+def default_image(root=None, extra=()):
+    """boot_v6.img lying next to the installer or kept from an earlier download, or None. Its SHA-256 is checked all the same."""
+    root = Path(root) if root else REPO
+    places = [root / "boot_v6.img", root / "kernel" / "boot_v6.img", DOWNLOADED] if not extra else \
+        [root / "boot_v6.img", root / "kernel" / "boot_v6.img", *map(Path, extra)]
+    return next((str(f) for f in places if f.is_file()), None)
+
+
+def download_image(dest=None, url=IMAGE_URL, size=IMAGE_BYTES, sha=IMAGE_SHA256, timeout=30):
+    """Fetch the image from the project's release. Kept only when size and SHA-256 are exactly the known ones; any
+    problem is a message and None (the caller then asks for a file), never an error."""
+    import urllib.request
+    dest = Path(dest) if dest else DOWNLOADED
+    part = dest.with_name(dest.name + ".part")
+    say("Downloading the kernel image (about %.1f MB) from this project's kernel release ..." % (size / 1e6))
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        digest, got = hashlib.sha256(), 0
+        with urllib.request.urlopen(url, timeout=timeout) as response, open(part, "wb") as out:
+            while True:
+                chunk = response.read(1 << 16)
+                if not chunk:
+                    break
+                got += len(chunk)
+                if got > size:
+                    raise KernelError("it is larger than the known image")
+                digest.update(chunk)
+                out.write(chunk)
+        if got != size or digest.hexdigest() != sha:
+            raise KernelError("it is not the known image (%d bytes, sha256 %s)" % (got, digest.hexdigest()))
+        os.replace(part, dest)
+        say("Downloaded and checked: %s" % dest)
+        return str(dest)
+    except Exception as exc:
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        say("The kernel image was not downloaded (%s)." % (str(exc) or exc.__class__.__name__))
+        return None
+
+
+def find_image(image=None):
+    """The image to use: the given one, the Q2_KERNEL_IMAGE variable, a file next to the installer or kept from before, a download."""
+    return image or os.environ.get("Q2_KERNEL_IMAGE") or default_image() or download_image()
 
 
 def offer(p, mode="ask", image=None, read=input, connect=None, backup_dir=None, acked_0304=False, **wait):
@@ -641,14 +695,14 @@ def _offer(p, mode, image, read, connect, backup_dir, acked_0304, wait):
         say("The printer already runs the v6 kernel. (Back to factory: python tools/kernel.py rollback --host IP; "
             "old recovery back: python tools/kernel.py restore-recovery --host IP --yes)")
         return
+    say(INTRO)
     if mode == "ask":
-        say(INTRO)
         if not _ask(read, "Put the tweaked kernel v6 on the printer?"):
             say("Kernel not changed. You can run the installer again any time to add it.")
             return
     check_idle(p)
     if state["recovery"] != IMAGE_SHA256:
-        path = image or os.environ.get("Q2_KERNEL_IMAGE")
+        path = find_image(image)
         if not path:
             path = read("Path of the v6 image file (boot_v6.img, 7 434 240 bytes; empty = skip): ").strip().strip('"')
         if not path:

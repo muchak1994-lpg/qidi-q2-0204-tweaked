@@ -10,7 +10,7 @@ Społecznościowe poprawki i drobne ulepszenia dla drukarki 3D **QIDI Q2** z fir
 
 ## Co naprawia
 
-98 modułów (96 instalowane domyślnie; `phone-notifications` jest opcjonalny, przez `--with`; `kernel-v6` to tylko karta osobnego kroku jądra, `--kernel`): program ekranu (kolejka druku z 03.02, bez okienka aktualizacji, światło zgaszone w druku zostaje zgaszone,
+98 modułów (96 instalowane domyślnie; `phone-notifications` jest opcjonalny, przez `--with`; `kernel-v6` to tylko karta kroku jądra, który wchodzi w każdą instalację w oknie, `--kernel no` go pomija): program ekranu (kolejka druku z 03.02, bez okienka aktualizacji, światło zgaszone w druku zostaje zgaszone,
 poprawki suszenia filamentu), poprawki Klippera (powtórzenia pomiaru siatki, bazowanie, fuzzy skin, wentylator
 hotendu, grzałki i próg wentylatorów Boxa QIDI, błędy MCU, bezpieczny zapis ustawień i inne, kilka z oficjalnego
 Klippera), makra (strażnik bazowania Z, temperatura ładowania po cieplejszym filamencie, suszenie z Fluidda),
