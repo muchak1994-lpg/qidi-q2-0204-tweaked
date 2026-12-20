@@ -29,9 +29,10 @@ class DefaultSetTests(unittest.TestCase):
     def test_only_what_needs_a_choice_of_the_user_stays_optional(self):
         # self-update is NOT in this list: it is on by default (the owner wants everyone to get new versions);
         # it installs only a signed release and only after the user presses Install
-        # automm3-calibration (16.12.2026, owner "robimy oba"): the author's code comes from his own GitHub and its
-        # licence is personal use only, so the user asks for it separately
-        self.assertEqual(sorted(OPTIONAL), ["automm3-calibration", "phone-notifications"])
+        # automm3-calibration was optional until 21.12.2026 (owner: "powinna być w standardzie"): the author's code is
+        # fetched from his own GitHub, its licence is personal use only, and nothing runs until the user starts it
+        self.assertEqual(sorted(OPTIONAL), ["phone-notifications"])
+        self.assertIn("automm3-calibration", {m["id"] for m in install.select()})
 
     def test_the_screen_window_the_ai_service_modules_and_the_log_come_with_every_install(self):
         selected = {m["id"] for m in install.select()}

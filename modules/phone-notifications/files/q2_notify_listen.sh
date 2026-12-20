@@ -127,8 +127,8 @@ gcode() {           # one command, its spaces and = already escaped
     $CURL -s --max-time 10 -X POST "$MOONRAKER/printer/gcode/script?script=$1" >/dev/null 2>&1
 }
 
-working() {         # true while the printer heats, moves, runs a file or dries filament, or Moonraker does not say
-    out=$($CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?extruder=target&heater_bed=target&heater_generic%20chamber=target&idle_timeout=state&virtual_sdcard=is_active&multi_color_controller=drying&manual_probe=is_active&bed_screws=is_active" 2>/dev/null)
+working() {         # true while the printer heats (also a Box heater; Moonraker leaves out a Box that is not there), moves, runs a file or dries filament, or Moonraker does not say
+    out=$($CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?extruder=target&heater_bed=target&heater_generic%20chamber=target&heater_generic%20heater_box1=target&heater_generic%20heater_box2=target&heater_generic%20heater_box3=target&heater_generic%20heater_box4=target&idle_timeout=state&virtual_sdcard=is_active&multi_color_controller=drying&manual_probe=is_active&bed_screws=is_active" 2>/dev/null)
     [ -n "$out" ] || return 0
     printf '%s' "$out" | grep -qE '"target": *[1-9]|"state": *"Printing"|"is_active": *true|"dry_state": *1'
 }

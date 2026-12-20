@@ -59,7 +59,8 @@ elif "gcode/script" in url:
 elif "heater_bed" in url:
     heat = float(os.environ.get("FAKE_HEAT", "0"))
     status = {"extruder": {"target": 0.0}, "heater_bed": {"target": heat}}
-    status.update(json.loads(os.environ.get("FAKE_WORK", "{}")))
+    # Moonraker answers only for the objects the query names (a missing one is left out)
+    status.update({k: v for k, v in json.loads(os.environ.get("FAKE_WORK", "{}")).items() if k.replace(" ", "%20") in url})
     print(json.dumps({"result": {"status": status}}))
 elif "TWEAKED_NOTIFY" in url:
     print(json.dumps({"result": {"status": {"gcode_macro _TWEAKED_NOTIFY": {"ai_pause": int(os.environ.get("FAKE_AI_PAUSE", "0"))}}}}))
@@ -218,6 +219,16 @@ class ListenTests(unittest.TestCase):
             calls = self.listen(["update install"], state="standby")
             self.assertEqual(self.scripts(calls), [], work)
             self.assertIn("busy", " ".join(" ".join(c["send"]) for c in calls if "send" in c), work)
+            self.log.unlink()
+            (self.dir / "log.jsonl.conn").unlink()
+
+    def test_install_button_does_nothing_while_a_box_heater_is_on(self):
+        """The drying of a Box heats a heater_box, not the chamber; the phone must not start an update then."""
+        for n in (1, 2, 3, 4):
+            self.extra_env = {"FAKE_WORK": '{"heater_generic heater_box%d": {"target": 55.0}}' % n}
+            calls = self.listen(["update install"], state="standby")
+            self.assertEqual(self.scripts(calls), [], n)
+            self.assertIn("busy", " ".join(" ".join(c["send"]) for c in calls if "send" in c), n)
             self.log.unlink()
             (self.dir / "log.jsonl.conn").unlink()
 

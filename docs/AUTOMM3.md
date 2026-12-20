@@ -23,7 +23,7 @@ It is not needed before every print. The module's settings are made for a **0.4 
 
 ## Installing
 
-The module is optional: answer "yes" when the installer asks, or add `--with automm3-calibration`. The PC needs internet access.
+The module comes with the normal install and changes nothing by itself; the measurement is a command that you start. The PC needs internet access.
 
 ## Before you start
 

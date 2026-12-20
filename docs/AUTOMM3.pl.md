@@ -23,7 +23,7 @@ Nie trzeba tego robić przed każdym drukiem. Ustawienia modułu są przygotowan
 
 ## Instalacja
 
-Moduł jest opcjonalny: odpowiedz „tak”, gdy instalator o niego zapyta, albo dodaj `--with automm3-calibration`. Komputer musi mieć internet.
+Moduł wchodzi w zwykłą instalację i sam nic nie zmienia; pomiar to komenda, którą uruchamiasz Ty. Komputer musi mieć internet.
 
 ## Przed pomiarem
 

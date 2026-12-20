@@ -3,9 +3,7 @@
  "group": "Printing and movement",
  "short": "Automm3: flow and pressure-advance calibration",
  "order": 140,
- "default": false,
- "title": "Automm3AdaptivePA (by Buddman69): measures a filament's maximum flow and pressure advance with the toolhead load cell, optional",
- "question": "Add the Automm3 calibration (QIDI_AUTO_CALIBRATE_BED)? It heats the nozzle, lowers the bed and extrudes about 1-2 g of filament into the air, about 12 minutes, only when YOU start it. The code is downloaded from its author's GitHub (pinned version, SHA-256 checked), personal use only. First tried on a Q2 on 15.12.2026. Installing changes nothing by itself: the measurement is a separate test that YOU run later (steps: docs/FIXES.md, row automm3-calibration). During it a tangle of filament (\"spaghetti\") falls on the bed - that is normal, do not be afraid, you just pick it up afterwards.",
+ "title": "Automm3AdaptivePA (by Buddman69): measures a filament's maximum flow and pressure advance with the toolhead load cell",
  "sources": "sources.json",
  "files": {
   "/home/qidi/printer_data/config/klipper-macros-qd/qidi_calibration_q2.cfg": {
