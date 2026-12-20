@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.7 - 2026-12-20
+From 1.5.3 to 1.5.6 it installs from Fluidd. From 1.5.2 and older: once from the PC (`install.bat`).
+
+- `self-update`: the message after an update no longer says "Anything only the PC installer handles is not updated here". An update from Fluidd installs a release completely or not at all, so nothing is left to name.
+
 ## 1.5.6 - 2026-12-20
 From 1.5.3 to 1.5.5 it installs from Fluidd. From 1.5.2 and older: once from the PC (`install.bat`).
 

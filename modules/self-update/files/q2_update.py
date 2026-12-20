@@ -647,8 +647,7 @@ class Updater:
             waiting = self._install(manifest, selected, changes)
         if waiting:
             return waiting
-        return ("Tweaked %s installed: %d file(s) changed. Anything only the PC installer handles is not updated here."
-                % (manifest["version"], len(changes)))
+        return "Tweaked %s installed: %d file(s) changed." % (manifest["version"], len(changes))
 
     def _install(self, manifest, selected, changes):
         """Write, restart, wait. Returns a text when the restart has to wait, None when everything is done."""

@@ -246,7 +246,8 @@ class Case(unittest.TestCase):
 class HappyPath(Case):
     def test_updates_what_is_installed_restarts_only_what_changed_and_leaves_nothing_behind(self):
         text = self.run_update()
-        self.assertIn("1.0.1 installed", text)
+        # all or nothing: after an installed release there is nothing left to do, so nothing else is said
+        self.assertRegex(text, r"^Tweaked 1\.0\.1 installed: \d+ file\(s\) changed\.$")
         self.assertEqual(self.w.get(THING), b"print('thing 2')\n")
         self.assertEqual(self.w.get(LIBFILE), b"lib 2")
         self.assertEqual(self.w.get(VER), b"1.0.1\n")
