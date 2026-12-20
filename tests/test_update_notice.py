@@ -129,6 +129,81 @@ class Case(unittest.TestCase):
         return n.step(n.next_fetch + 1)
 
 
+class AskedTest(Case):
+    """TWEAKED_UPDATE_CHECK: the update module leaves the version it found in the file "ask"; the notice tells it in all
+    the places the automatic announcement uses."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake.objects.append("gcode_macro TWEAKED_UPDATE")
+
+    def ask(self, text="1.4.0 0\n"):
+        (self.dir / "ask").write_text(text, encoding="utf-8")
+
+    def red(self):
+        return [x for x in self.fake.scripts if x.startswith("RESPOND TYPE=error")]
+
+    def phone(self):
+        return [x for x in self.fake.scripts if "q2_notify" in x]
+
+    def test_screen_phone_and_fluidd_at_once(self):
+        self.ask()
+        self.assertEqual(self.notice().asked(), "announced")
+        self.assertIn("New TWEAKED version 1.4.0", self.red()[0])
+        self.assertIn("Install=update install", self.phone()[0])
+        self.assertTrue([x for x in self.fake.scripts if "prompt_button Install" in x])
+        self.assertFalse((self.dir / "ask").exists())
+        self.assertFalse([x for x in self.fake.scripts if "Last reminder" in x])
+
+    def test_also_at_night_and_after_both_reminders_which_it_does_not_use_up(self):
+        self.hour = 23
+        n = self.notice()
+        n._save_offer({"version": (1, 4, 0), "bundle": True, "shown": 2, "last": 1.0, "rounds": 2, "round_at": 1.0,
+                       "pc": False})
+        before = (self.dir / "offer.json").read_text(encoding="utf-8")
+        self.ask()
+        self.assertEqual(n.asked(), "announced")
+        self.assertEqual((len(self.red()), len(self.phone())), (1, 1))
+        self.assertEqual((self.dir / "offer.json").read_text(encoding="utf-8"), before)
+        self.assertFalse((self.dir / "announced").exists())
+
+    def test_during_a_print_only_the_window_in_fluidd(self):
+        for state in ("printing", "paused"):
+            self.fake.scripts.clear()
+            self.fake.print_state = state
+            self.ask()
+            self.assertEqual(self.notice().asked(), "window-only", state)
+            self.assertEqual((self.red(), self.phone()), ([], []), state)
+            self.assertTrue([x for x in self.fake.scripts if "prompt_show" in x], state)
+            self.assertFalse((self.dir / "ask").exists())
+
+    def test_a_release_for_the_computer_has_no_install_button(self):
+        self.ask("1.4.0 1\n")
+        self.assertEqual(self.notice().asked(), "announced")
+        self.assertIn("installation requires a computer", self.red()[0])
+        self.assertFalse([x for x in self.fake.scripts if "Install=" in x or "prompt_button" in x])
+
+    def test_only_a_newer_plain_version_is_told(self):
+        for text in ("1.3.1 0\n", "1.0.0 0\n", "M112 0\n", "1.4.0\"M112 0\n", ""):
+            self.ask(text)
+            self.assertEqual(self.notice().asked(), "nothing", repr(text))
+            self.assertFalse((self.dir / "ask").exists())
+        self.assertEqual(self.fake.scripts, [])
+
+    def test_it_stays_asked_when_the_printer_does_not_take_the_line(self):
+        self.fake.gcode_status = 500
+        self.ask()
+        self.assertEqual(self.notice().asked(), "failed")
+        self.assertTrue((self.dir / "ask").exists())   # the update module then shows the window itself
+
+    def test_nothing_without_a_request_or_when_switched_off(self):
+        self.assertEqual(self.notice().asked(), "none")
+        (self.dir / "disabled").write_text("", encoding="utf-8")
+        self.ask()
+        self.assertEqual(self.notice().asked(), "off")
+        self.assertEqual(self.fake.scripts, [])
+
+
 class VersionTest(Case):
     def test_parse(self):
         p = self.m.parse_version

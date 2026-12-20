@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.6 - 2026-12-20
+From 1.5.3 to 1.5.5 it installs from Fluidd. From 1.5.2 and older: once from the PC (`install.bat`).
+
+- `self-update`, `update-notice`: **`TWEAKED_UPDATE_CHECK` announces a newer release on the printer screen and on the phone too**, not only in Fluidd: it hands the signed release it found to the program of the automatic announcement. At any hour, also after the two reminders, and without using them up; during a print only Fluidd shows it. Without that program (or when it is switched off) Fluidd shows the window as before. Tested on a PC only.
+
 ## 1.5.5 - 2026-12-20
 From 1.5.3 and 1.5.4 it installs from Fluidd. From 1.5.2 and older: once from the PC (`install.bat`). The refused print start during a drying is checked by tests on a PC only, not yet during a real drying.
 

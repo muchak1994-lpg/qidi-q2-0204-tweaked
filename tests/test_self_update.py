@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -1281,6 +1282,63 @@ class Pieces(unittest.TestCase):
                 self.assertNotIn(word, text)
             self.assertIn("installation requires a computer", said[0])
             self.assertNotIn("asks to install", said[0])
+
+    def check_with_notice(self, notice, sleep, for_computer=False):
+        """One "check" request against an updater that found 9.9.9; returns what Fluidd's window got from the updater."""
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "request").mkdir()
+            (Path(d) / "request" / "check").write_bytes(b"")
+            sent = []
+
+            class Fake:
+                pending_file = Path(d) / "pending.json"
+
+                def check(self):
+                    self.for_computer = for_computer
+                    return "9.9.9", (1, 4, 2)
+
+            real = q2u.offer
+            with mock.patch.object(q2u, "offer", lambda *a, **k: real(*a, respond=sent.append, **k)):
+                self.assertEqual(q2u.serve(state=d, make=Fake, say=lambda text: None, notice=notice, sleep=sleep), 0)
+            return sent
+
+    def test_the_notice_program_takes_over_a_found_release(self):
+        with tempfile.TemporaryDirectory() as n:
+            got = []
+
+            def sleep(seconds):
+                got.append((Path(n) / "ask").read_text(encoding="utf-8"))
+                (Path(n) / "ask").unlink()
+            for pc, flag in ((False, "0"), (True, "1")):
+                del got[:]
+                self.assertEqual(self.check_with_notice(n, sleep, for_computer=pc), [], pc)   # no second window
+                self.assertEqual(got, ["9.9.9 %s\n" % flag])
+            self.assertEqual(os.listdir(n), [])
+
+    def test_the_window_stays_with_the_updater_without_a_notice_program(self):
+        waited = []
+        with tempfile.TemporaryDirectory() as n:
+            missing = str(Path(n) / "not-installed")
+            self.assertTrue(self.check_with_notice(missing, waited.append))
+            (Path(n) / "disabled").write_bytes(b"")
+            self.assertTrue(self.check_with_notice(n, waited.append))
+            self.assertEqual((waited, os.listdir(n)), ([], ["disabled"]))
+            (Path(n) / "disabled").unlink()
+            self.assertTrue(self.check_with_notice(n, waited.append))   # it never picks the request up
+            self.assertTrue(waited)
+            self.assertEqual(os.listdir(n), [])   # and nothing is left that would be told later
+
+    def test_a_link_in_the_folder_of_the_notice_is_not_written_through(self):
+        # the folder belongs to the user qidi, the updater is root
+        with tempfile.TemporaryDirectory() as n:
+            target = Path(n) / "target"
+            target.write_text("keep", encoding="utf-8")
+            try:
+                os.symlink(str(target), str(Path(n) / "ask"))
+            except (OSError, NotImplementedError):
+                self.skipTest("links cannot be made here")
+            self.check_with_notice(n, lambda seconds: None)
+            self.assertEqual(target.read_text(encoding="utf-8"), "keep")
 
     def serve_once(self, what, outcome):
         """One request `what` against an updater that ends with `outcome`; returns what went to the phone."""

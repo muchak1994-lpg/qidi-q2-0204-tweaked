@@ -4,7 +4,8 @@
 """update-notice: every 12 hours asks GitHub for the latest release of this project and, when it is newer than the version
 installed on the printer, announces it twice at most (at once and about a day later): the window on the printer screen, a
 plain line in the Fluidd console and, when phone-notifications is installed, a phone message. It never downloads or
-installs anything. Fluidd also gets a window, twice at most per release: with an Install button (which runs the update module's own
+installs anything. TWEAKED_UPDATE_CHECK (module self-update) has it
+announce at once (see Notice.asked). Fluidd also gets a window, twice at most per release: with an Install button (which runs the update module's own
 command, after the owner's click) when this release can be installed from Fluidd, without any button and with
 "installation requires a computer" when it cannot.
 
@@ -222,6 +223,25 @@ class Notice:
         offer = self._offer()
         last = bool(offer and offer["version"] == latest and offer["rounds"] >= 1)  # this is the second round
         can_update = self._can_update(self.bundle, self.pc_only)
+        self._send(latest, current, can_update, last)
+        if offer is None or offer["version"] != latest:
+            offer = None
+        shown = offer["shown"] if offer else None
+        windows = 0
+        if shown is None or shown < MAX_SHOWS:
+            try:
+                self._open_window(latest, current, shown, can_update)
+                windows = 1
+            except Exception:
+                pass  # the console line says what to do
+        (self.dir / "announced").write_text(text_of(latest) + "\n", encoding="utf-8")
+        if offer is not None:
+            now = self.wall()
+            self._save_offer(dict(offer, rounds=offer["rounds"] + 1, round_at=now, shown=offer["shown"] + windows,
+                                  last=now if windows else offer["last"]))
+
+    def _send(self, latest, current, can_update, last):
+        """The news on the printer screen, in the console and on the phone."""
         text = message(latest, current, can_update, last)
         # the red 'error' line is what makes the window on the printer screen (the console filter hides its copy there)
         _post_script(self.moonraker, 'RESPOND TYPE=error MSG="%s"' % text)  # raises: nothing is marked as done
@@ -238,21 +258,43 @@ class Notice:
                 _post_script(self.moonraker, "RUN_SHELL_COMMAND CMD=q2_notify PARAMS=\"--tsv '%s'\"" % t.join(fields))
         except Exception:
             pass  # the phone message is a bonus; the screen already got the news
-        if offer is None or offer["version"] != latest:
-            offer = None
-        shown = offer["shown"] if offer else None
-        windows = 0
-        if shown is None or shown < MAX_SHOWS:
+
+    def asked(self):
+        """TWEAKED_UPDATE_CHECK: the update module found a newer signed release and left "X.Y.Z 0" (1: only the computer
+        can install it) in the file "ask". The owner asked, so it is told now in all the places of the automatic
+        announcement: at any hour, however often it was told before, and it uses up none of the two reminders. During a
+        print only the window in Fluidd (the screen is left alone). The file is removed once the news is out: while it
+        stays, the update module takes it that nobody did it and shows its own window. Returns what happened."""
+        ask = self.dir / "ask"
+        try:
+            words = ask.read_text(encoding="utf-8", errors="replace").split()
+        except OSError:
+            return "none"
+        if (self.dir / "disabled").exists():
+            return "off"
+        latest = parse_version(words[0]) if words else None
+        current = self.installed()
+        result = "nothing"
+        if latest is not None and current is not None and latest > current:
+            can_update = self._can_update(True, words[1:] == ["1"])
             try:
-                self._open_window(latest, current, shown, can_update)
-                windows = 1
+                if self.busy():
+                    self._open_window(latest, current, None, can_update)
+                    result = "window-only"
+                else:
+                    self._send(latest, current, can_update, False)
+                    result = "announced"
+                    try:
+                        self._open_window(latest, current, None, can_update)
+                    except Exception:
+                        pass  # the console line says what to do
             except Exception:
-                pass  # the console line says what to do
-        (self.dir / "announced").write_text(text_of(latest) + "\n", encoding="utf-8")
-        if offer is not None:
-            now = self.wall()
-            self._save_offer(dict(offer, rounds=offer["rounds"] + 1, round_at=now, shown=offer["shown"] + windows,
-                                  last=now if windows else offer["last"]))
+                return "failed"
+        try:
+            ask.unlink()
+        except OSError:
+            pass
+        return result
 
     def _can_update(self, bundle, pc_only):
         """Can this release be installed from Fluidd here? If not, for whatever reason, it needs the computer."""
@@ -469,6 +511,12 @@ def main(environ=None):
             if result != last and result not in ("waiting", "up-to-date"):
                 print("q2-update-notice: %s" % result, flush=True)
             last = result
+        try:
+            asked = n.asked()
+            if asked != "none" and asked != "off":
+                print("q2-update-notice: asked by hand, %s" % asked, flush=True)
+        except Exception as exc:
+            print("q2-update-notice: the request could not be followed (%s)" % exc.__class__.__name__, flush=True)
         try:
             shown = n.watch(now)
             if shown in ("shown", "show-failed"):

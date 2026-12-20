@@ -53,6 +53,8 @@ RELEASE_URL = "https://api.github.com/repos/muchak1994-lpg/qidi-q2-0204-tweaked/
 DOWNLOAD_PREFIX = "https://github.com/muchak1994-lpg/qidi-q2-0204-tweaked/releases/download/"
 LIB = "/usr/local/lib/q2-update"
 STATE = "/var/lib/q2-update"
+NOTICE_STATE = "/var/lib/q2-update-notice"  # update-notice's folder (it runs as the user qidi)
+HANDOVER_WAIT = 20  # seconds: update-notice looks every 2 s
 PHONE_SEND = "/home/qidi/q2-notify/q2_notify_send.sh"  # phone-notifications' sender
 MOONRAKER = "http://127.0.0.1:7125"
 USER_AGENT = "q2-update"
@@ -1016,7 +1018,33 @@ def tell_phone(text, script=PHONE_SEND):
         pass
 
 
-def serve(state=STATE, lib=LIB, make=None, say=say, phone=tell_phone):
+def hand_to_notice(latest, for_computer, folder=NOTICE_STATE, sleep=time.sleep):
+    """A check by hand found a release: update-notice tells it where its own announcement goes (printer screen, phone,
+    Fluidd). True when it took it over; False when it is not there, switched off or does not answer."""
+    folder = Path(folder)
+    if not folder.is_dir() or (folder / "disabled").exists():
+        return False
+    ask, new = str(folder / "ask"), str(folder / "ask.new")
+    try:
+        for name in (new, ask):
+            if os.path.lexists(name):
+                os.unlink(name)
+        # The folder belongs to the user qidi and this runs as root: O_EXCL never writes through a link put there.
+        fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write("%s %d\n" % (clean(latest), bool(for_computer)))
+        os.replace(new, ask)  # whole or not at all
+        for _ in range(HANDOVER_WAIT):
+            sleep(1)
+            if not os.path.lexists(ask):
+                return True
+        os.unlink(ask)  # nothing is left that would be told later
+    except OSError:
+        pass
+    return False
+
+
+def serve(state=STATE, lib=LIB, make=None, say=say, phone=tell_phone, notice=NOTICE_STATE, sleep=time.sleep):
     """Handle the request files: 'check' looks for a release and offers it, 'apply' installs it (finishing an earlier
     one first), 'resume' (from the start of the printer) finishes or undoes an unfinished one."""
     request = Path(state) / "request"
@@ -1053,13 +1081,14 @@ def serve(state=STATE, lib=LIB, make=None, say=say, phone=tell_phone):
                 say("Tweaked is up to date.")
             else:
                 latest, current = found
-                if getattr(updater, "for_computer", False):
+                for_computer = bool(getattr(updater, "for_computer", False))
+                if for_computer:
                     say("Tweaked update: version %s is ready. Attention: installation requires a computer." % clean(latest))
-                    offer(*found, for_computer=True)
                 else:
                     say("Tweaked update: version %s is ready (installed: %s). A window in Fluidd asks to install it."
                         % (latest, version_text(current)))
-                    offer(*found)
+                if not hand_to_notice(latest, for_computer, notice, sleep):
+                    offer(*found, **({"for_computer": True} if for_computer else {}))
     except UpdateError as exc:
         (report if installing else say)("Tweaked update stopped: %s" % exc)
         return 1
