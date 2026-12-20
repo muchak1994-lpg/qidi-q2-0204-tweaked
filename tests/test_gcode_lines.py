@@ -221,7 +221,9 @@ class UpdateMacrosTest(unittest.TestCase):
         cp.read_string(without_hash_comments(self.CFG.read_text(encoding="utf-8")))
         environment = jinja2.Environment(block_start_string="{%", block_end_string="%}", variable_start_string="{",
                                          variable_end_string="}", extensions=["jinja2.ext.do"])
-        printer = {"print_stats": {"state": state}, "extruder": {"target": nozzle}, "heater_bed": {"target": bed}}
+        printer = {"print_stats": {"state": state}, "extruder": {"target": nozzle}, "heater_bed": {"target": bed},
+                   "idle_timeout": {"state": "Ready"}, "virtual_sdcard": {"is_active": False},
+                   "multi_color_controller": {"drying": {}}, "heaters": {"available_heaters": ["heater_bed", "extruder"]}}
         text = environment.from_string(cp.get("gcode_macro " + name, "gcode")).render(params=params or {},
                                                                                      printer=printer)
         done = []

@@ -144,7 +144,9 @@ class World:
             return {"result": {"state": "ready" if self.klipper_ready else "startup"}}
         if path.startswith("/printer/objects/query"):
             return {"result": {"status": {"print_stats": {"state": self.print_state},
-                                          "extruder": {"target": self.heater}, "heater_bed": {"target": 0}}}}
+                                          "extruder": {"target": self.heater}, "heater_bed": {"target": 0},
+                                          "idle_timeout": {"state": "Ready"}, "virtual_sdcard": {"is_active": False},
+                                          "multi_color_controller": {}, "heaters": {"available_heaters": []}}}}
         raise AssertionError(path)
 
     def put(self, path, data):
@@ -1057,7 +1059,9 @@ class AfterAStart(Case):
                 return {"result": {"state": "shutdown"}}
             if path.startswith("/printer/objects/query"):
                 return {"result": {"status": {"print_stats": {"state": "standby"}, "extruder": {"target": 0},
-                                              "heater_bed": {"target": 0}}}}
+                                              "heater_bed": {"target": 0},
+                                              "idle_timeout": {"state": "Ready"}, "virtual_sdcard": {"is_active": False},
+                                              "multi_color_controller": {}, "heaters": {"available_heaters": []}}}}
             return real(path)
         self.w.p.http_json = shut_down
         self.start_of_the_printer()
@@ -1340,6 +1344,35 @@ class Pieces(unittest.TestCase):
                 self.skipTest("links cannot be made here")
             self.check_with_notice(n, lambda seconds: None)
             self.assertEqual(target.read_text(encoding="utf-8"), "keep")
+
+    def update_macro(self, **changes):
+        """What TWEAKED_UPDATE CONFIRM=YES does in a printer state (the macro as Klipper renders it)."""
+        import jinja2
+        cfg = (MOD / "files" / "q2_update.cfg").read_text(encoding="utf-8")
+        body = cfg.split("[gcode_macro TWEAKED_UPDATE]", 1)[1].split("\n[", 1)[0].split("\ngcode:", 1)[1]
+        printer = {"print_stats": {"state": "standby"}, "extruder": {"target": 0}, "heater_bed": {"target": 0},
+                   "heater_generic chamber": {"target": 0}, "idle_timeout": {"state": "Ready"},
+                   "virtual_sdcard": {"is_active": False}, "multi_color_controller": {"drying": {}},
+                   "heaters": {"available_heaters": ["heater_bed", "heater_generic chamber", "extruder"]}}
+        printer.update(changes)
+        return jinja2.Environment("{%", "%}", "{", "}").from_string(body).render(printer=printer,
+                                                                                 params={"CONFIRM": "YES"})
+
+    def test_the_macro_starts_an_update_only_on_an_idle_printer(self):
+        run = "RUN_SHELL_COMMAND CMD=q2_update_apply"
+        self.assertIn(run, self.update_macro())
+        self.assertIn(run, self.update_macro(multi_color_controller={"drying": {"extra": {"dry_state": 0}}}))
+        for words, change in (("print", {"print_stats": {"state": "paused"}}),
+                              ("dried", {"multi_color_controller": {"drying": {"extra": {"dry_state": 1}}}}),
+                              ("heater", {"heater_generic chamber": {"target": 55}}),
+                              ("heater", {"heater_bed": {"target": 60}}),
+                              ("print file", {"virtual_sdcard": {"is_active": True}}),
+                              ("moves", {"idle_timeout": {"state": "Printing"}}),
+                              ("calibration", {"manual_probe": {"is_active": True}}),
+                              ("calibration", {"bed_screws": {"is_active": True}})):
+            out = self.update_macro(**change)
+            self.assertNotIn(run, out, change)
+            self.assertIn(words, out, change)
 
     def serve_once(self, what, outcome):
         """One request `what` against an updater that ends with `outcome`; returns what went to the phone."""

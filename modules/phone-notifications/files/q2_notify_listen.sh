@@ -12,7 +12,7 @@
 #   stop N            the "Stop print" button of the messages of print number N: only ASKS "Stop the print?" (no picture, so it
 #                     comes at once; with a "Yes, stop" button), nothing is stopped
 #   stop yes N        that "Yes, stop" button: cancels the print, while it runs (printing or paused) and is print number N
-#   update install    the "Install" button of the new-version message: TWEAKED_UPDATE CONFIRM=YES, not during a print
+#   update install    the "Install" button of the new-version message: TWEAKED_UPDATE CONFIRM=YES, only when idle
 #   update later      its "Not now" button: closes the update window in Fluidd, nothing else
 # N is the number q2_print_start.py gives every print (printer.q2_print_start.job = the second the print started, 10 digits);
 # a button of an older print says "Not stopped" / "Not done" and does nothing (the owner, 14.12.2026: the button counts only
@@ -127,10 +127,10 @@ gcode() {           # one command, its spaces and = already escaped
     $CURL -s --max-time 10 -X POST "$MOONRAKER/printer/gcode/script?script=$1" >/dev/null 2>&1
 }
 
-heating() {         # true when a heater has a target, or Moonraker does not say
-    out=$($CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?extruder=target&heater_bed=target" 2>/dev/null)
+working() {         # true while the printer heats, moves, runs a file or dries filament, or Moonraker does not say
+    out=$($CURL -s --max-time 5 "$MOONRAKER/printer/objects/query?extruder=target&heater_bed=target&heater_generic%20chamber=target&idle_timeout=state&virtual_sdcard=is_active&multi_color_controller=drying&manual_probe=is_active&bed_screws=is_active" 2>/dev/null)
     [ -n "$out" ] || return 0
-    printf '%s' "$out" | grep -qE '"target": *[1-9]'
+    printf '%s' "$out" | grep -qE '"target": *[1-9]|"state": *"Printing"|"is_active": *true|"dry_state": *1'
 }
 
 shoot() {           # in the background; a second tap while a picture is being taken is not needed
@@ -206,7 +206,7 @@ handle() {
             ;;
         "update install")    # the updater itself sends how it ended
             case "$(print_state)" in
-                standby|complete|cancelled) busy=0; heating && busy=1 ;;
+                standby|complete|cancelled) busy=0; working && busy=1 ;;
                 *) busy=1 ;;
             esac
             if [ "$busy" = "1" ]; then

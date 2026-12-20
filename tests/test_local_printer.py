@@ -49,7 +49,9 @@ class Fake:
     def http_json(self, path):
         """Moonraker of an idle printer."""
         return {"result": {"status": {"print_stats": {"state": "standby"}, "extruder": {"target": 0},
-                                      "heater_bed": {"target": 0}}}}
+                                      "heater_bed": {"target": 0},
+                                      "idle_timeout": {"state": "Ready"}, "virtual_sdcard": {"is_active": False},
+                                      "multi_color_controller": {}, "heaters": {"available_heaters": []}}}}
 
     def put(self, path, data):
         real = self.root / path.lstrip("/")

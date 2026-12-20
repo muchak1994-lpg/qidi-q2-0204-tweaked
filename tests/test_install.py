@@ -83,7 +83,9 @@ class FakePrinter:
 
     def http_json(self, url):
         return {"result": {"status": {"print_stats": {"state": self.state},
-                                      "extruder": {"target": 0}, "heater_bed": {"target": 0}}}}
+                                      "extruder": {"target": 0}, "heater_bed": {"target": 0},
+                                      "idle_timeout": {"state": "Ready"}, "virtual_sdcard": {"is_active": False},
+                                      "multi_color_controller": {}, "heaters": {"available_heaters": []}}}}
 
 
 MODS = [

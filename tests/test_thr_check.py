@@ -186,7 +186,9 @@ class FakePrinter:
         if url == "/printer/objects/list":
             return {"result": {"objects": ["toolhead"] + (["q2_thr_check"] if self.loaded else [])}}
         return {"result": {"status": {"q2_thr_check": self.result, "print_stats": {"state": "standby"},
-                                      "extruder": {"target": 0}, "heater_bed": {"target": 0}}}}
+                                      "extruder": {"target": 0}, "heater_bed": {"target": 0},
+                                      "idle_timeout": {"state": "Ready"}, "virtual_sdcard": {"is_active": False},
+                                      "multi_color_controller": {}, "heaters": {"available_heaters": []}}}}
 
     def gcode(self, script):
         self.scripts.append(script)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.9 - 2026-12-20
+From 1.5.3 to 1.5.8 it installs from Fluidd. From 1.5.2 and older: once from the PC (`install.bat`).
+
+- An update (from Fluidd, from the phone and from the PC) starts, writes and restarts only on an idle printer. It used to look at a print and at the nozzle and bed heaters; now also at a filament drying, the chamber and Box heaters, a print file that runs, a movement (a short one is waited out for 30 s) and a manual calibration that waits for your click.
+
 ## 1.5.8 - 2026-12-20
 From 1.5.3 to 1.5.7 it installs from Fluidd. From 1.5.2 and older: once from the PC (`install.bat`).
 

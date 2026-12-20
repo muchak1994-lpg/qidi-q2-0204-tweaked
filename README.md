@@ -6,7 +6,7 @@ Community fixes and small improvements for the **QIDI Q2** 3D printer running fi
 
 > **Unofficial project.** Not affiliated with, endorsed by or supported by QIDI Technology. You use it at your own risk. Keep the official firmware package at hand so you can always go back to stock.
 
-> **Status: 1.5.8.** All modules build from the official packages and match a tested printer byte for byte; the modules have been installed (and upgraded) with this installer on the author's printer ([CHANGELOG.md](CHANGELOG.md) says what was not tried), the installer is tested offline against a simulated printer, and a full install was done on a freshly reflashed printer (14.11.2026). See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: 1.5.9.** All modules build from the official packages and match a tested printer byte for byte; the modules have been installed (and upgraded) with this installer on the author's printer ([CHANGELOG.md](CHANGELOG.md) says what was not tried), the installer is tested offline against a simulated printer, and a full install was done on a freshly reflashed printer (14.11.2026). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it fixes
 
@@ -43,7 +43,7 @@ Optional flow and pressure-advance measurement (Automm3), step by step: [docs/AU
 > installs the newest QIDI firmware, which cannot be downgraded. Reinstalling QIDI's package from USB to repair
 > a broken printer is a different thing: [docs/RECOVERY.md](docs/RECOVERY.md).
 
-- The printer is idle: not printing, not paused, heaters off.
+- The printer is idle: not printing, not paused, not drying filament, not moving, heaters off.
 - You know its IP address (screen → network settings) and the SSH password of user `mks`.
 - On the PC, open a terminal in this folder (Windows: in File Explorer type `cmd` in the address bar and press Enter).
 

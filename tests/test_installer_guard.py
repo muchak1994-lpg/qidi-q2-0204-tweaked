@@ -453,6 +453,74 @@ class RetiredHistoryTest(unittest.TestCase):
                 self.assertTrue(history.get(path), "%s: no known version of %s" % (m["id"], path))
 
 
+# ------------------------------------------------------------------ a restart must not cut into anything (20.12.2026)
+class BusyTest(Base):
+    """An install restarts Klipper: not during a print, a filament drying, heating, a movement or any other task."""
+
+    def printer_says(self, sdcard=False, idle=("Ready",), dry=0, heaters=(), target=(), waits=None):
+        real, left = self.p.http_json, list(idle)
+        self.waited, self.asked = [], []
+        saved = install.time.sleep
+        install.time.sleep = self.waited.append
+        self.addCleanup(setattr, install.time, "sleep", saved)
+
+        def http_json(url):
+            self.asked.append(url)
+            if url.endswith("=target"):
+                return {"result": {"status": {name: {"target": 60 if name in target else 0} for name in heaters}}}
+            answer = real(url)
+            if url.startswith("/printer/objects/query"):
+                status = answer["result"]["status"]
+                status["heaters"] = {"available_heaters": ["heater_bed", "extruder"] + list(heaters)}
+                status["idle_timeout"] = {"state": left.pop(0) if len(left) > 1 else left[0]}
+                status["virtual_sdcard"] = {"is_active": sdcard}
+                status["multi_color_controller"] = {"drying": {"extra": {"dry_state": dry}} if dry else {}}
+                for name in ("manual_probe", "bed_screws"):
+                    status[name] = {"is_active": name == waits}
+            return answer
+
+        self.p.http_json = http_json
+
+    def busy(self, words):
+        with self.assertRaisesRegex(install.PrinterBusy, words):
+            self.quiet(install.check_idle, self.p)
+
+    def test_an_idle_printer_that_reports_all_of_it_is_idle(self):
+        self.printer_says(heaters=["heater_generic chamber"])
+        self.quiet(install.check_idle, self.p)
+        self.assertIn("/printer/objects/query?heater_generic%20chamber=target", self.asked)
+        self.assertEqual(self.waited, [])
+
+    def test_a_drying(self):
+        self.printer_says(dry=1)
+        self.busy("drying filament")
+
+    def test_the_chamber_heater_or_a_box_heater_alone(self):
+        for name in ("heater_generic chamber", "heater_generic heater_box1"):
+            self.printer_says(heaters=["heater_generic chamber", "heater_generic heater_box1"], target=[name])
+            self.busy("a heater is on")
+
+    def test_a_file_that_runs(self):
+        self.printer_says(sdcard=True)
+        self.busy("running a file")
+
+    def test_a_movement_or_a_calibration(self):
+        self.printer_says(idle=("Printing",))
+        self.busy("moving or running a task")
+        self.assertTrue(10 <= sum(self.waited) <= 60, self.waited)
+
+    def test_a_calibration_that_waits_for_a_click(self):
+        """The head stands still then, so Klipper calls itself ready."""
+        for name in ("manual_probe", "bed_screws"):
+            self.printer_says(waits=name)
+            self.busy("calibration is waiting")
+
+    def test_a_short_movement_is_waited_out(self):
+        self.printer_says(idle=("Printing", "Printing", "Ready"))
+        self.quiet(install.check_idle, self.p)
+        self.assertEqual(len(self.waited), 2)
+
+
 # ------------------------------------------------------------------ a Klipper in error must not block the repair
 class BrokenKlipperTest(Base):
     """A configuration Klipper cannot load (after a power cut during an update, or a typo made by hand): it reports

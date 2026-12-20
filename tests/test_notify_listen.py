@@ -58,7 +58,9 @@ elif "gcode/script" in url:
         sys.exit(7)
 elif "heater_bed" in url:
     heat = float(os.environ.get("FAKE_HEAT", "0"))
-    print(json.dumps({"result": {"status": {"extruder": {"target": 0.0}, "heater_bed": {"target": heat}}}}))
+    status = {"extruder": {"target": 0.0}, "heater_bed": {"target": heat}}
+    status.update(json.loads(os.environ.get("FAKE_WORK", "{}")))
+    print(json.dumps({"result": {"status": status}}))
 elif "TWEAKED_NOTIFY" in url:
     print(json.dumps({"result": {"status": {"gcode_macro _TWEAKED_NOTIFY": {"ai_pause": int(os.environ.get("FAKE_AI_PAUSE", "0"))}}}}))
 elif "save_variables" in url:
@@ -206,6 +208,18 @@ class ListenTests(unittest.TestCase):
         calls = self.listen(["update install"], state="standby")
         self.assertEqual(self.scripts(calls), [])
         self.assertIn("busy", " ".join(" ".join(c["send"]) for c in calls if "send" in c))
+
+    def test_install_button_does_nothing_while_the_printer_works_cold(self):
+        """A movement or a calibration, a file that runs, a drying: none of them need have the nozzle or the bed on."""
+        for work in ('{"idle_timeout": {"state": "Printing"}}', '{"virtual_sdcard": {"is_active": true}}',
+                     '{"multi_color_controller": {"drying": {"extra": {"dry_state": 1}}}}',
+                     '{"heater_generic chamber": {"target": 55.0}}', '{"manual_probe": {"is_active": true}}'):
+            self.extra_env = {"FAKE_WORK": work}
+            calls = self.listen(["update install"], state="standby")
+            self.assertEqual(self.scripts(calls), [], work)
+            self.assertIn("busy", " ".join(" ".join(c["send"]) for c in calls if "send" in c), work)
+            self.log.unlink()
+            (self.dir / "log.jsonl.conn").unlink()
 
     def test_install_button_does_nothing_during_a_print(self):
         for state in ("printing", "paused"):

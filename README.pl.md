@@ -6,7 +6,7 @@ Społecznościowe poprawki i drobne ulepszenia dla drukarki 3D **QIDI Q2** z fir
 
 > **Projekt nieoficjalny.** Niezwiązany z QIDI Technology, nieautoryzowany i niewspierany przez QIDI. Używasz na własne ryzyko. Miej pod ręką oficjalną paczkę firmware, żeby zawsze móc wrócić do wersji fabrycznej.
 
-> **Stan: 1.5.8.** Wszystkie moduły budują się z oficjalnych paczek i zgadzają co do bajtu z przetestowaną drukarką; moduły były instalowane (i aktualizowane) tym instalatorem na drukarce autora (czego nie próbowano, mówi [CHANGELOG.md](CHANGELOG.md)), instalator jest testowany bez drukarki, na symulowanej drukarce, a pełna instalacja przeszła na świeżo zreflashowanej drukarce (14.11.2026). Zobacz [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Stan: 1.5.9.** Wszystkie moduły budują się z oficjalnych paczek i zgadzają co do bajtu z przetestowaną drukarką; moduły były instalowane (i aktualizowane) tym instalatorem na drukarce autora (czego nie próbowano, mówi [CHANGELOG.md](CHANGELOG.md)), instalator jest testowany bez drukarki, na symulowanej drukarce, a pełna instalacja przeszła na świeżo zreflashowanej drukarce (14.11.2026). Zobacz [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Co naprawia
 
@@ -43,7 +43,7 @@ Opcjonalny pomiar przepływu i pressure advance (Automm3), krok po kroku: [docs/
 > online z ekranu wgrywa najnowszy firmware QIDI, którego nie da się cofnąć. Ponowne wgranie paczki QIDI z
 > pendrive'a, żeby naprawić zepsutą drukarkę, to co innego: [docs/RECOVERY.pl.md](docs/RECOVERY.pl.md).
 
-- Drukarka nic nie robi: nie drukuje, nie jest w pauzie, grzałki wyłączone.
+- Drukarka nic nie robi: nie drukuje, nie jest w pauzie, nie suszy filamentu, nie rusza się, grzałki wyłączone.
 - Znasz jej adres IP (ekran → ustawienia sieci) i hasło SSH użytkownika `mks`.
 - Na komputerze otwórz terminal w tym folderze (Windows: w Eksploratorze wpisz `cmd` w pasku adresu i naciśnij Enter).
 

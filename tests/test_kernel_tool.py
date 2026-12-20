@@ -75,7 +75,9 @@ class FakePrinter:
 
     def http_json(self, url):
         return {"result": {"status": {"print_stats": {"state": self.state}, "extruder": {"target": self.heater},
-                                      "heater_bed": {"target": 0}}}}
+                                      "heater_bed": {"target": 0},
+                                      "idle_timeout": {"state": "Ready"}, "virtual_sdcard": {"is_active": False},
+                                      "multi_color_controller": {}, "heaters": {"available_heaters": []}}}}
 
     def _name(self, command):
         m = re.search(r"/dev/disk/by-partlabel/(\w+)", command)

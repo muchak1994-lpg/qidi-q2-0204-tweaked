@@ -612,32 +612,68 @@ def klipper_state(p):
         return None
 
 
-def check_idle(p):
-    """Raise when the printer is printing, paused or heating. A print can be started while the installer runs, so this is
-    asked at the start, again before the first file is written and again before anything is restarted. A Klipper that
-    does not answer (it may be restarting after the step before) is waited for. A Klipper in error (a configuration it
-    cannot load) has no status to give and can neither print nor heat: then nothing is in the way."""
+MOVING_WAIT = 30  # seconds a movement or a short command is waited out before the printer counts as busy
+IDLE_QUERY = ("/printer/objects/query?print_stats&extruder&heater_bed&idle_timeout&virtual_sdcard"
+              "&multi_color_controller=drying&heaters&manual_probe&bed_screws")
+
+
+def printer_status(p):
+    """What the printer is doing, or None for a Klipper in error. A Klipper that does not answer (it may be restarting
+    after the step before) is waited for. A Klipper in error (a configuration it cannot load) has no status to give and
+    can neither print nor heat: then nothing is in the way."""
     for attempt in range(IDLE_WAIT // IDLE_STEP + 1):
         try:
-            status = p.http_json("/printer/objects/query?print_stats&extruder&heater_bed")["result"]["status"]
-            state = status["print_stats"]["state"]
-            heating = status["extruder"].get("target", 0) or status["heater_bed"].get("target", 0)
-            break
+            status = p.http_json(IDLE_QUERY)["result"]["status"]
+            targets = {name: status[name].get("target", 0) for name in ("extruder", "heater_bed")}
+            # the chamber and the heaters of a Box: whatever Klipper lists as a heater
+            others = [n for n in status["heaters"]["available_heaters"] if n not in targets]
+            if others:
+                query = "&".join(n.replace(" ", "%20") + "=target" for n in others)
+                answer = p.http_json("/printer/objects/query?" + query)["result"]["status"]
+                targets.update({name: answer[name].get("target", 0) for name in others})
+            drying = status["multi_color_controller"].get("drying") or {}
+            return {"print": status["print_stats"]["state"], "heating": any(targets.values()),
+                    "drying": int((drying.get("extra") or {}).get("dry_state", 0)) == 1,
+                    "file": status["virtual_sdcard"]["is_active"],
+                    "moving": status["idle_timeout"]["state"] == "Printing",
+                    # a calibration that waits for a click: the head stands still, Klipper calls itself ready
+                    "waiting": any((status.get(n) or {}).get("is_active") for n in ("manual_probe", "bed_screws"))}
         except (InstallError, ValueError, KeyError, TypeError, AttributeError):
             if klipper_state(p) == "error":
                 if not getattr(p, "klipper_error_named", False):  # asked several times in a run: said once
                     print("Klipper reports an error, so it cannot print or heat: going on.", flush=True)
                     p.klipper_error_named = True
-                return
+                return None
             if attempt == IDLE_WAIT // IDLE_STEP:
                 raise InstallError("could not read what the printer is doing (is Klipper ready? see the screen or Fluidd)")
         if attempt == 0:
             print("Waiting for Klipper to answer (it may be restarting) ...", flush=True)
         time.sleep(IDLE_STEP)
-    if state in ("printing", "paused"):
-        raise PrinterBusy("the printer is %s - run this when it is idle" % state)
-    if heating:
-        raise PrinterBusy("a heater is on - turn the heaters off first")
+
+
+def check_idle(p):
+    """Raise when the printer is printing, paused, drying filament, heating, running a file or moving: an install ends
+    with restarts, and a restart must not cut into any of it. A print can be started while the installer runs, so this is
+    asked at the start, again before the first file is written and again before anything is restarted."""
+    for attempt in range(MOVING_WAIT // IDLE_STEP + 1):
+        now = printer_status(p)
+        if now is None:
+            return
+        if now["print"] in ("printing", "paused"):
+            raise PrinterBusy("the printer is %s - run this when it is idle" % now["print"])
+        if now["drying"]:
+            raise PrinterBusy("the printer is drying filament - run this when it is idle")
+        if now["heating"]:
+            raise PrinterBusy("a heater is on - turn the heaters off first")
+        if now["waiting"]:
+            raise PrinterBusy("a calibration is waiting for you - finish or abort it first")
+        if now["file"]:
+            raise PrinterBusy("the printer is running a file - run this when it is idle")
+        if not now["moving"]:
+            return
+        if attempt < MOVING_WAIT // IDLE_STEP:
+            time.sleep(IDLE_STEP)
+    raise PrinterBusy("the printer is moving or running a task - run this when it is idle")
 
 
 def check_idle_before_restart(p, command):
