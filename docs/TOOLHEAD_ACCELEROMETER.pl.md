@@ -261,6 +261,14 @@ i krok 13. Oficjalna paczka 01.01.02.04 zawiera ten sam oryginalny firmware
 (`QD_Q2_THR_02.02.01.08_20260303.bin`, `1d34b4b0`); czy ponowne wgranie tej aktualizacji przepisuje głowicę,
 nie było testowane.
 
+### Druga, większa poprawka: `--firmware q2t` (EKSPERYMENTALNA, nigdy nie uruchomiona na głowicy)
+
+`tools/thr_firmware/q2-thr-0204-v1.json` opisuje drugi firmware dla tego samego oryginału (`1d34b4b0` -> `846f4187`). Ma poprawkę akcelerometru z góry i dwie dalsze: sygnał "dysza dotknęła stołu" przy bazowaniu idzie z zamaskowanymi przerwaniami (tak QIDI robi już w innej głowicy), a cztery czekania na czujnik nacisku (CS1237) dostają limit ok. 149 ms; po nim Klipper zatrzymuje się własnym komunikatem `weight_error`, zamiast żeby głowica wisiała do resetu przez watchdog ("Lost communication with MCU"). To niezależna implementacja zrobiona z analizy stockowego obrazu, nie kod Valve Oil.
+
+Co sprawdzono: plik odtwarza się ze stocku co do bajta; zegar głowicy to 72 MHz (odczytane z prawdziwego logu Klippera), więc limit to naprawdę 149 ms; rejestry, które dodany kod zmienia, nie są potem używane w pięciu miejscach, gdzie go dodano (statyczny odczyt stockowego kodu). Pięć zmienionych miejsc uruchomiono też w emulatorze (Unicorn, Cortex-M4) obok stockowego obrazu, z tymi samymi danymi (27 sprawdzeń): rejestry i RAM wychodzą te same, stan przerwań ten sam, a czekanie, które nigdy się nie kończy, zatrzymuje się teraz na limicie z `weight_error`, także gdy licznik cykli się przekręca. Emulator ma sztuczne układy, więc to pokazuje ścieżki kodu, nie same układy. Czego NIE sprawdzono: niczego na prawdziwej głowicy.
+
+Narzędzie wgrywa go tylko poleceniem `python tools/thr_flash.py flash --host DRUKARKA --firmware q2t` i tylko z oryginału: głowica, która ma już samą poprawkę akcelerometru, musi najpierw wrócić (`revert`, bez `--firmware`). Bez `--firmware` nic się nie zmienia. Te same zasady co wyżej: przy drukarce, w spoczynku, wpisane yes, kopia na PC najpierw.
+
 ### Po aktualizacji QIDI
 
 Aktualizacja z nowym firmware głowicy nadpisuje poprawkę. Po niej uruchom znowu `TWEAKED_THR_CHECK`; przy innym

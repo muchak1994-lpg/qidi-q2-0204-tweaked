@@ -263,6 +263,14 @@ step 11 and step 13. The official 01.01.02.04 package contains the same original
 (`QD_Q2_THR_02.02.01.08_20260303.bin`, `1d34b4b0`); whether installing that update again rewrites the toolhead
 has not been tested.
 
+### A second, larger fix: `--firmware q2t` (EXPERIMENTAL, never run on a toolhead)
+
+`tools/thr_firmware/q2-thr-0204-v1.json` describes a second firmware for the same original (`1d34b4b0` -> `846f4187`). It has the accelerometer fix above and two more: the "nozzle touched the bed" signal during homing is sent with interrupts masked (as QIDI already does for another toolhead), and the four waits for the weight sensor (CS1237) get a limit of about 149 ms, after which Klipper stops with its own `weight_error` instead of the toolhead hanging until its watchdog resets it ("Lost communication with MCU"). It is an independent implementation made from an analysis of the stock image, not Valve Oil's code.
+
+What was checked: the file rebuilds from the stock image byte for byte; the clock of the toolhead is 72 MHz (read from a real Klipper log), so the limit really is 149 ms; the registers the added code changes are not used afterwards at the five places it was added (a static read of the stock code). The five changed places were also run in an emulator (Unicorn, Cortex-M4) next to the stock image with the same inputs (27 checks): registers and RAM come out the same, the interrupt state is the same, and a wait that never ends now stops with `weight_error` at the limit, also when the cycle counter wraps. The emulator has fake peripherals, so this shows the code paths, not the chips. What was NOT checked: anything on a real toolhead.
+
+The tool writes it only with `python tools/thr_flash.py flash --host PRINTER --firmware q2t`, and only from the original firmware: a toolhead that already holds the accelerometer-only fix has to go back first (`revert`, without `--firmware`). Without `--firmware` nothing changes. Same rules as above: at the printer, idle, a typed yes, a copy on the PC first.
+
 ### After a QIDI update
 
 An update that brings new toolhead firmware overwrites the fix. Run `TWEAKED_THR_CHECK` again afterwards; with a

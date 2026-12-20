@@ -2,6 +2,7 @@
 
 ## Unreleased
 - New module `box-heater-target-limit`: a QIDI Box heater (`heater_box…`) is refused a target above its configured `target_max_temp`, as QIDI already does for the chamber. For everyone with a Box; the author has none, so it is tested on a PC only (QIDI's real `heaters.py` and stand-ins).
+- `tools/thr_flash.py --firmware q2t`: a second toolhead firmware (the accelerometer fix, a homing-signal fix and time limits for the weight-sensor waits). EXPERIMENTAL: it has never run on a toolhead. Without the option nothing changes.
 
 ## 1.5.9 - 2026-12-20
 From 1.5.3 to 1.5.8 it installs from Fluidd. From 1.5.2 and older: once from the PC (`install.bat`).

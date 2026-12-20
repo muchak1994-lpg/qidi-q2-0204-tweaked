@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "patch_id": "q2-thr-0204-v1",
+  "experimental": true,
+  "note": "An independent implementation (not Valve Oil's code) made from an analysis of QIDI's stock THR image. It was never run on a toolhead. It contains the accelerometer FIFO fix of the other manifest plus a homing signal fix and time limits for the weight-sensor waits. Same file layout as the Valve Oil manifest, so that the unmodified engine accepts it.",
+  "thr": {
+    "member": "QD_Q2_THR_02.02.01.08",
+    "size": 35056,
+    "stock_sha256": "1d34b4b0142f2a2047f08c2fae59d827bcee0adbd1563b4bd1de311dff8b2d62",
+    "patched_sha256": "846f4187f7d773799fe319d72e0ad6386192210ba8ba1fe7ef896f20a0d67a78",
+    "load_address": "0x08008000",
+    "patches": [
+      {
+        "offset": "0x0040",
+        "before": "45b7000845b7000845b7000845b7000845b7000845b7000845b7000845b7000845b7000845b7000845b7",
+        "after": "70b541f20406cef20006356872b6204605f060fd62b638b933685b1bb3f5240ff4d3272000f036f970bd",
+        "description": "Helper for the first weight-sensor wait (zeroing, step 1): waits at most about 149 ms, then stops Klipper with the existing weight_error message. Sits in unused interrupt-vector slots."
+      },
+      {
+        "offset": "0x006c",
+        "before": "45b7000845b7000845b7000845b7000845b7000845b7000845b7000845b7000845b7000845b7000845b7",
+        "after": "d0b541f20406cef200063768204605f04bfdd4f83a503db93368db1bb3f5240ff4d3272000f020f9d0bd",
+        "description": "Helper for the second weight-sensor wait (zeroing, step 2), same limit and message. Unused interrupt-vector slots."
+      },
+      {
+        "offset": "0x00a0",
+        "before": "45b7000845b7000845b70008",
+        "after": "10b572b603f09af862b610bd",
+        "description": "Helper that switches interrupts off around trsync_do_trigger (homing: the nozzle-touched-the-bed signal). Unused interrupt-vector slots."
+      },
+      {
+        "offset": "0x00ac",
+        "before": "45b7000845b7000845b7000845b7000845b7000845b7000845b7000845b7000845b7000845b7",
+        "after": "41f20400cef20000d0f800c08b681a4208d00368a3eb0c03b3f5240ff6d3272000f002f97047",
+        "description": "Helper for the weight-sensor data-ready wait at the start of a measurement, same limit and message. Unused interrupt-vector slots."
+      },
+      {
+        "offset": "0x0bfe",
+        "before": "40f02f83",
+        "after": "00f02f83",
+        "description": "Accelerometer FIFO: rearm polling on an empty FIFO, not a nonempty one (bne.w -> beq.w)."
+      },
+      {
+        "offset": "0x0c04",
+        "before": "83f80890",
+        "after": "00221a72",
+        "description": "Accelerometer FIFO: keep the scheduler's TS_REQUESTED zero on the nonempty path."
+      },
+      {
+        "offset": "0x119c",
+        "before": "02f01ef8",
+        "after": "fef780ff",
+        "description": "Homing: the call to trsync_do_trigger now goes through the interrupt-masking helper."
+      },
+      {
+        "offset": "0x5512",
+        "before": "8b681a42fcd1",
+        "after": "faf7cbfd00bf",
+        "description": "Weight sensor: first data-ready wait now calls the limited helper."
+      },
+      {
+        "offset": "0x57f2",
+        "before": "8b681a42fcd1",
+        "after": "faf75bfc00bf",
+        "description": "Weight sensor: second data-ready wait now calls the limited helper."
+      },
+      {
+        "offset": "0x5c56",
+        "before": "72b62046fff75bff62b60028f8d0",
+        "after": "faf7f3f900bf00bf00bf00bf00bf",
+        "description": "Weight sensor zeroing: first wait now calls the limited helper."
+      },
+      {
+        "offset": "0x5c7c",
+        "before": "2046fff749ffd4f83a50002df8d0",
+        "after": "faf7f6f900bf00bf00bf00bf00bf",
+        "description": "Weight sensor zeroing: second wait now calls the limited helper."
+      }
+    ],
+    "known_other": {
+      "9d2360ba47ebd720dbef07a0a4ebaf26004360bca090997d7b4a118c41460ac9": "the accelerometer-only fix (the default of this tool); put the original back first (python tools/thr_flash.py revert), then write this one"
+    }
+  }
+}

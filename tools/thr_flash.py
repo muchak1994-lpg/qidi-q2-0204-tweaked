@@ -40,8 +40,17 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def load_manifest():
-    return json.loads((VENDOR / "firmware" / "max4-thr-lis2dw-fifo-v1.json").read_text(encoding="utf-8"))
+ENGINE_MANIFEST = "firmware/max4-thr-lis2dw-fifo-v1.json"   # the one name the unmodified engine reads on the printer
+FIRMWARES = {                                                 # --firmware NAME: which firmware flash writes
+    "fifo": VENDOR / ENGINE_MANIFEST,                         # the accelerometer fix (the default, used so far)
+    "q2t": HERE / "thr_firmware" / "q2-thr-0204-v1.json",     # EXPERIMENTAL, never run on a toolhead
+}
+
+
+def load_manifest(name="fifo"):
+    if name not in FIRMWARES:
+        raise ThrError("unknown firmware %r (known: %s)" % (name, ", ".join(sorted(FIRMWARES))))
+    return json.loads(FIRMWARES[name].read_text(encoding="utf-8"))
 
 
 # ------------------------------------------------------------------ the images
@@ -82,17 +91,22 @@ def decide(action, current, manifest):
     """(image to write, original firmware to keep as the way back) for the firmware the head holds now."""
     thr = manifest["thr"]
     now = sha(current) if len(current) == thr["size"] else None
+
+    def unknown():
+        hint = thr.get("known_other", {}).get(now)      # a firmware of the other manifest: say what to do about it
+        return ThrError("the toolhead holds a firmware this tool does not know (%s) - not touching it%s"
+                        % (sha(current)[:8], (". It is " + hint) if hint else ""))
     if action == "flash":
         if now == thr["patched_sha256"]:
             raise ThrError("the toolhead already has the fixed firmware - nothing to do")
         if now != thr["stock_sha256"]:
-            raise ThrError("the toolhead holds a firmware this tool does not know (%s) - not touching it" % (sha(current)[:8]))
+            raise unknown()
         return make_patched(current, manifest), current
     if action == "revert":
         if now == thr["stock_sha256"]:
             raise ThrError("the toolhead already has the original firmware - nothing to do")
         if now != thr["patched_sha256"]:
-            raise ThrError("the toolhead holds a firmware this tool does not know (%s) - not touching it" % (sha(current)[:8]))
+            raise unknown()
         original = make_original(current, manifest)
         return original, original
     raise ThrError("unknown action " + action)
@@ -141,12 +155,15 @@ def wait_for(remote, say, poll, sleep, what):
         sleep(poll)
 
 
-def stage(remote):
-    for name in ENGINE_FILES:
-        remote.put(name, (VENDOR / name).read_bytes())
+def stage(remote, firmware="fifo"):
+    """Send the engine (unmodified) and the manifest of the chosen firmware under the name the engine reads."""
+    files = {name: (VENDOR / name).read_bytes() for name in ENGINE_FILES}
+    files[ENGINE_MANIFEST] = FIRMWARES[firmware].read_bytes()
+    for name, data in files.items():
+        remote.put(name, data)
     remote.put("thr_runner.py", (HERE / "thr_runner.py").read_bytes())
-    for name in ENGINE_FILES:  # what the printer holds must be what we sent
-        if remote.get(name) != (VENDOR / name).read_bytes():
+    for name, data in files.items():  # what the printer holds must be what we sent
+        if remote.get(name) != data:
             raise ThrError("the engine file %s arrived damaged on the printer - nothing was run" % name)
 
 
@@ -193,11 +210,16 @@ def save_backup(snapshot, backups):
     return target
 
 
-def explain(action, boot, current, target, backup_dir):
+def explain(action, boot, current, target, backup_dir, manifest=None):
+    experimental = bool((manifest or {}).get("experimental"))
     what = ("WRITE the fixed (accelerometer) firmware" if action == "flash" else "put the ORIGINAL firmware back")
+    if experimental and action == "flash":
+        what = "WRITE the EXPERIMENTAL firmware"
     return "\n".join([
         "",
         "About to %s on the toolhead:" % what,
+        *(["  This firmware has never been run on a toolhead. Do it only if you were told to, with the printer",
+           "  in front of you."] if experimental else []),
         "  now in the toolhead : %s (bootloader %s)" % (sha(current)[:8], sha(boot)[:8]),
         "  will be written     : %s" % sha(target)[:8],
         "  copy of the toolhead is on the PC: %s" % backup_dir,
@@ -230,17 +252,17 @@ def check_left_over(remote):
 
 
 def run_action(remote, action, *, manifest=None, backups, ask=input, say=print, idle_check=None, poll=3.0,
-               sleep=time.sleep, owner="mks", bootloader_ok=bootloader_has_recovery):
+               sleep=time.sleep, owner="mks", bootloader_ok=bootloader_has_recovery, firmware="fifo"):
     """backup | flash | revert. Returns "ok", "cancelled", "fell_back", "verify_failed", "failed_but_readable",
     "unknown_state", "refused" or "failed". Raises ThrError for refusals before anything was touched."""
-    manifest = manifest or load_manifest()
+    manifest = manifest or load_manifest(firmware)
     if idle_check:
         idle_check()
     busy = None  # "read" or "write" from its start until its end was seen: the folder is that running job's
     check_left_over(remote)
     try:
         say("Copying the engine to the printer ...")
-        stage(remote)
+        stage(remote, firmware)
         say("Reading the toolhead (read only; Klipper and the screen stop for a minute) ...")
         busy = "read"
         start(remote, "snapshot", "--out", "thr-now", "--owner", owner)
@@ -257,7 +279,7 @@ def run_action(remote, action, *, manifest=None, backups, ask=input, say=print, 
         target, original = decide(action, current, manifest)
         if not bootloader_ok(boot):
             raise ThrError("this toolhead's bootloader has no tested way back if the write fails - this tool will not write")
-        if not said_yes(ask(explain(action, boot, current, target, backup_dir) + "Type yes to go on: ")):
+        if not said_yes(ask(explain(action, boot, current, target, backup_dir, manifest) + "Type yes to go on: ")):
             say("Cancelled. Nothing was written.")
             return "cancelled"
         if idle_check:
@@ -353,6 +375,9 @@ def main(argv=None):
     parser.add_argument("action", choices=("backup", "flash", "revert", "status"))
     parser.add_argument("--host", required=True, help="the printer's address")
     parser.add_argument("--user", default="mks")
+    parser.add_argument("--firmware", choices=sorted(FIRMWARES), default="fifo",
+                        help="which firmware flash/revert work with: fifo = the accelerometer fix (default); "
+                             "q2t = EXPERIMENTAL, never run on a toolhead (see docs/TOOLHEAD_ACCELEROMETER.md)")
     args = parser.parse_args(argv)
     import install
     p = install.SSHPrinter.open(args.host, args.user)
@@ -364,7 +389,7 @@ def main(argv=None):
             return 0
         try:
             result = run_action(remote, args.action, backups=install.BACKUPS, idle_check=lambda: install.check_idle(p),
-                                owner=args.user)
+                                owner=args.user, firmware=args.firmware)
         except (ThrError, install.InstallError) as exc:
             print("\nNOT DONE: %s" % exc)
             return 2
