@@ -201,6 +201,7 @@ class WindowTests(unittest.TestCase):
             after = text[text.rindex("// action:prompt_begin"):]   # the window that stands there now
             self.assertIn("%s sent" % ("Continue" if word == "resume" else "Stop"), after)
             self.assertIn("closes by itself", after)
+            self.assertIn("If nothing happens, answer on the printer's screen.", after)
             self.assertIn("prompt_footer_button Send again|TWEAKED_ALARM_ANSWER ACTION=%s" % action, after)
             self.assertNotIn("Stop Printing|", after)
             self.assertNotIn("Continue Printing|", after)

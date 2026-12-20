@@ -119,6 +119,17 @@ class SendTests(unittest.TestCase):
         self.assertEqual([(a["body"], a["clear"]) for a in acts],
                          [("photo", False), ("stop 7", False), ("stop yes 7", True)])
 
+    def test_a_comma_in_the_name_of_the_print_does_not_break_the_picture_message(self):
+        # ntfy splits the header at commas: "Get a timelapse=video a,b.gcode" was refused (400, term 'b.gcode' unknown) and the
+        # message of the finished print came without its picture. A quoted value is taken (asked ntfy.sh, 20.12.2026).
+        pic = self.dir / "snap.jpg"
+        pic.write_bytes(b"jpg")
+        for name, body in (("a,b.gcode", '"video a,b.gcode"'), ("ab.gcode", "video ab.gcode")):
+            call = self.run_send("Print finished", "x", "--attach", str(pic), "--action", "Get a timelapse=video " + name)[-1]
+            header = [a for a in call if a.startswith("Actions: ")][0]
+            self.assertIn("body=%s, clear=true" % body, header)
+            self.out.unlink()
+
     def test_attach_uses_put_with_filename(self):
         pic = self.dir / "snap.jpg"
         pic.write_bytes(b"jpg")

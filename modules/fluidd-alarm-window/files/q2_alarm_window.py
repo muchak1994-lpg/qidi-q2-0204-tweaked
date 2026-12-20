@@ -64,7 +64,8 @@ class Q2AlarmWindow:
         label = 'Continue' if action == 'CONTINUE' else 'Stop'
         self._say('prompt_end')
         self._say('prompt_begin %s sent' % label)
-        self._say('prompt_text %s sent. The printer is getting ready - this window closes by itself.' % label)
+        self._say('prompt_text %s sent. The printer is getting ready - this window closes by itself. '
+                  'If nothing happens, answer on the printer\'s screen.' % label)
         self._say('prompt_footer_button Send again|TWEAKED_ALARM_ANSWER ACTION=%s|secondary' % action)
         self._say('prompt_show')
 

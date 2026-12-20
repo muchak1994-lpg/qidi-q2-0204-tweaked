@@ -3,7 +3,7 @@
  "group": "QIDI Box and drying",
  "short": "Idle heaters off after 5 min, drying kept",
  "order": 8,
- "title": "Idle timeout 300 s (turns heaters off, keeps chamber drying macros working); the chamber is lit while a drying is prepared",
+ "title": "Idle timeout 300 s (turns heaters off, keeps chamber drying macros working); the chamber is lit while a drying is prepared; a print started from Fluidd or a slicer is refused while the chamber dries (as on the screen)",
  "files": {
   "/home/qidi/printer_data/config/printer.cfg": {
    "base": "printer",
@@ -52,6 +52,15 @@
       "[gcode_macro prepare_filament_dry]\ngcode = \n    G28\n    G1 Y260 F12000\n",
       "[gcode_macro prepare_filament_dry]\ngcode = \n    {% if printer.pause_resume.is_paused or printer.virtual_sdcard.is_active or printer.idle_timeout.state == \"Printing\" %}\n        { action_raise_error(\"The printer is busy (print, pause or another task) - filament drying preparation is not available now\") }\n    {% endif %}\n    {% if printer.multi_color_controller.drying.get('extra', {}).get('dry_state', 0)|int == 1 %}\n        { action_raise_error(\"Filament drying is already running - stop it first\") }\n    {% endif %}\n    # q2-drying-light: light the chamber before anything moves, without waking the screen\n    _TWEAKED_DRY_LIGHT\n    G28\n    G1 Y260 F12000\n"
      ]
+    ]
+   ]
+  },
+  "/home/qidi/klipper/klippy/extras/virtual_sdcard.py": {
+   "stock_sha256": "2d230a7bc27141599283a35264d1f43edd47a2a1cc3d529f5ed72669e9ae59ae",
+   "edits": [
+    [
+     "    def cmd_SDCARD_PRINT_FILE(self, gcmd):\r\n        if self.work_timer is not None:\r\n            raise gcmd.error(\"SD busy\")\r\n",
+     "    def _q2_no_print_while_drying(self, gcmd):\r\n        # q2-tweaked (idle-timeout-drying): while filament is dried in the chamber the spool lies on the plate, and QIDI's\r\n        # drying timer switches bed and chamber off when its time is over, without looking whether a print runs by then.\r\n        # QIDI's screen greys out its Print button then; a start from Fluidd or a slicer was not stopped by anything.\r\n        # QIDI's own state decides, not the heaters: with the heaters switched off by hand that timer still runs. The end\r\n        # of the drying, its Stop and a restart clear the state. Only the chamber (\"extra\"), not a QIDI Box. Whatever\r\n        # cannot be read counts as \"not drying\".\r\n        try:\r\n            controller = self.printer.lookup_object('multi_color_controller', None)\r\n            chamber = controller.get_status(self.reactor.monotonic())['drying']['extra']\r\n            drying = int(chamber.get('dry_state', 0)) == 1\r\n        except Exception:\r\n            drying = False\r\n        if drying:\r\n            raise gcmd.error(\"Print not started: filament drying is running. Stop the drying and clear the plate, \"\r\n                             \"then start the print again.\")\r\n    def cmd_SDCARD_PRINT_FILE(self, gcmd):\r\n        if self.work_timer is not None:\r\n            raise gcmd.error(\"SD busy\")\r\n        self._q2_no_print_while_drying(gcmd)\r\n"
     ]
    ]
   }

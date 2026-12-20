@@ -206,6 +206,10 @@ header_text() {  # one line, RFC 2047 encoded when it is not plain ASCII
     fi
 }
 
+quoted() {  # ntfy splits the Actions header at , and ; - a value with one of them (the name of a print) goes in quotes
+    case "$1" in *[,\;]*) printf '"%s"' "$1" ;; *) printf '%s' "$1" ;; esac
+}
+
 button_clears() {  # tapping a button removes its message, except "photo" (the picture is an extra, the message stays)
                    # and "stop N" (it only asks; the answer is in a second message), so the photo button stays too
     case "$1" in photo|"photo drying"|"stop "[1-9]*) printf false ;; *) printf true ;; esac
@@ -232,7 +236,7 @@ if [ -n "$ATTACH" ] && [ -f "$ATTACH" ]; then
     if [ -n "$ACTIONS" ] && [ -n "$CMD_TOPIC" ]; then
         while IFS= read -r a; do
             [ -n "$a" ] || continue
-            header="$header${header:+; }http, ${a%%=*}, $NTFY_SERVER/$CMD_TOPIC, method=POST, body=${a#*=}, clear=$(button_clears "${a#*=}")"
+            header="$header${header:+; }http, ${a%%=*}, $NTFY_SERVER/$CMD_TOPIC, method=POST, body=$(quoted "${a#*=}"), clear=$(button_clears "${a#*=}")"
         done <<EOF
 $ACTIONS
 EOF

@@ -3,7 +3,7 @@
  "group": "Printing and movement",
  "short": "Chamber heater and fans off at the end",
  "order": 116,
- "title": "End guard: chamber heater and fans off at print end and when drying finishes",
+ "title": "End guard: chamber heater and fans off at print end (nothing is touched while filament dries)",
  "files": {
   "/home/qidi/printer_data/config/klipper-macros-qd/q2_end_guard.cfg": {
    "source": "files/q2_end_guard.cfg"

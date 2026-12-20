@@ -6,11 +6,11 @@ Community fixes and small improvements for the **QIDI Q2** 3D printer running fi
 
 > **Unofficial project.** Not affiliated with, endorsed by or supported by QIDI Technology. You use it at your own risk. Keep the official firmware package at hand so you can always go back to stock.
 
-> **Status: 1.5.4.** All modules build from the official packages and match a tested printer byte for byte; the modules have been installed (and upgraded) with this installer on the author's printer ([CHANGELOG.md](CHANGELOG.md) says what was not tried), the installer is tested offline against a simulated printer, and a full install was done on a freshly reflashed printer (14.11.2026). See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: 1.5.5.** All modules build from the official packages and match a tested printer byte for byte; the modules have been installed (and upgraded) with this installer on the author's printer ([CHANGELOG.md](CHANGELOG.md) says what was not tried), the installer is tested offline against a simulated printer, and a full install was done on a freshly reflashed printer (14.11.2026). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What it fixes
 
-95 modules (93 installed by default; `phone-notifications` is optional, with `--with`; `kernel-v6` is only a card for the separate kernel step, `--kernel`): screen program (print queue from 03.02, update popup off, a light switched off in a print stays off,
+97 modules (94 installed by default; `phone-notifications` and `automm3-calibration` are optional, with `--with`; `kernel-v6` is only a card for the separate kernel step, `--kernel`): screen program (print queue from 03.02, update popup off, a light switched off in a print stays off,
 filament drying fixes), Klipper fixes (bed mesh probe retries, homing, fuzzy skin, hotend fan, QIDI Box heaters
 and fan threshold, MCU errors, safe settings saving and more, several from upstream Klipper), macros (Z homing
 guard, load temperature after a hotter filament, drying from Fluidd), Moonraker/Fluidd fixes, stable Ethernet MAC,

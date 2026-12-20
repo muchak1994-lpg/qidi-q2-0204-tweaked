@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.5 - 2026-12-20
+From 1.5.3 and 1.5.4 it installs from Fluidd. From 1.5.2 and older: once from the PC (`install.bat`). The refused print start during a drying is checked by tests on a PC only, not yet during a real drying.
+
+- `idle-timeout-drying`: **a print started from Fluidd or a slicer is refused while filament is being dried in the chamber**, as QIDI's printer screen does with its own Print button (grey during a drying; read from the screen program). The spool lies on the plate then, and QIDI's drying timer switches the bed and the chamber off when the drying time is over, also in the middle of a print started meanwhile: it does not look at the print (QIDI's own code run against stand-ins, 20.12.2026). The start is answered with "Print not started: filament drying is running..."; nothing else is touched. Drying in a QIDI Box does not count. Tested on a PC only.
+- `phone-notifications`: **a comma or a semicolon in the name of a print no longer costs the picture of the finished print.** ntfy refused that message (its button carries the name, and ntfy splits it there), so our sender sent it again as plain text (read from its code). ntfy.sh itself was asked: it refuses the old form and takes the new one; the whole message with a real print has not been seen.
+- `fluidd-alarm-window`: after a click the window also says "If nothing happens, answer on the printer's screen."
+- Descriptions corrected where they were wrong or out of date: `end-guard` does nothing at the end of a drying (QIDI switches the heaters off there); `klipper-ram-lock`, the "Stop print" button, the early "Print started" message and updates from a real release have been seen on a printer; `automm3-calibration` is a choice too; the number of modules and of console filters; the roadmap.
+
 ## 1.5.4 - 2026-12-20
 From 1.5.3 it installs from Fluidd. From 1.5.2 and older: once from the PC (`install.bat`), because the releases in between added and removed modules.
 
