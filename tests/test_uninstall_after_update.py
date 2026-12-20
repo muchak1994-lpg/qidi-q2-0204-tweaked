@@ -233,6 +233,92 @@ class AfterAnUpdateTest(Base):
         self.assertIn(["rm", "-rf", "/var/lib/q2-update"], self.p.actions)
 
 
+class AddedModuleTest(Base):
+    """A module the printer added from Fluidd: no PC backup knows it, the list on the printer does."""
+    TOOL = "/usr/local/lib/q2-fresh/fresh.py"
+    UNIT_FILE = "/etc/systemd/system/q2-fresh.service"
+
+    def setUp(self):
+        super().setUp()
+        folder = self.tmp / "fresh"
+        folder.mkdir()
+        (folder / "a").write_bytes(b"print('new')\n")
+        (folder / "b").write_bytes(b"[Service]\n")
+        self.new.append({"id": "fresh", "order": 5, "_dir": folder,
+                         "files": {self.TOOL: {"source": "a"}, self.UNIT_FILE: {"source": "b"},
+                                   MOTION: {"edits": [["steps = 1\r\n", "steps = 1\r\nfresh = 1\r\n"]]},
+                                   OTHER: {"base": "printer", "edits": [["[o]\n", "[o]\nfresh: 1\n"]]}},
+                         "actions": [["systemctl", "enable", "--now", "q2-fresh.service"]]})
+
+    def add_from_fluidd(self):
+        self.update_from_fluidd()
+        fresh = self.new[-1]
+        for path, name in ((self.TOOL, "a"), (self.UNIT_FILE, "b")):
+            self.p.install((fresh["_dir"] / name).read_bytes(), path, "root", "root", "644")
+        self.p.install(install.apply_config_edits(self.p.read(OTHER), [fresh], OTHER), OTHER, "qidi", "qidi", "644")
+        idle = next(m for m in self.new if m["id"] == "idle")
+        idle["files"].pop(MOTION, None)  # only the added module changes this code file
+        self.p.install(build.apply_edits(STOCK[MOTION], fresh["files"][MOTION]["edits"], "fresh"), MOTION,
+                       "qidi", "qidi", "644")
+        self.p.install(install.module_list_bytes(["fan", "idle", "self-update", "fresh"], ["fresh"]),
+                       install.MODULE_LIST, "root", "root", "644")
+
+    def check_gone(self):
+        left = self.snapshot()
+        for path in (self.TOOL, self.UNIT_FILE):
+            self.assertNotIn(path, left, self.out.getvalue())
+        self.assertIn(["rm", "-rf", "/var/lib/q2-update"], self.p.actions)  # the list goes with this folder
+        self.assertNotIn(b"fresh: 1", self.p.read(OTHER))
+        self.assertEqual(self.p.read(MOTION), STOCK[MOTION], self.out.getvalue())
+        self.assertIn(["systemctl", "disable", "--now", "q2-fresh.service"], self.p.actions)
+
+    def test_uninstall_removes_it(self):
+        self.install_old()
+        self.add_from_fluidd()
+        self.use(self.new, "1.4.3")
+        self.uninstall()
+        self.check_gone()
+
+    def test_also_without_the_backup_of_the_first_install(self):
+        self.install_old()
+        self.add_from_fluidd()
+        self.use(self.new, "1.4.3")
+        for folder in install.host_backups("h", self.tmp / "backups"):
+            record = json.loads((folder / "install.json").read_text(encoding="utf-8"))
+            (folder / "install.json").write_text(json.dumps(dict(record, already_ours=3)), encoding="utf-8")
+        self.uninstall()
+        self.assertIn("no backup of a first install", self.out.getvalue())
+        self.check_gone()
+
+    def test_it_goes_also_after_a_later_run_on_the_pc_rewrote_its_file(self):
+        self.install_old()
+        self.add_from_fluidd()
+        self.use(self.new, "1.4.3")
+        (self.tmp / "fresh" / "a").write_bytes(b"print('newer')\n")
+        selected = [m for m in self.new if m["id"] in ("fan", "idle", "self-update", "fresh")]
+        built = build.build(selected, stock_reader=lambda p: STOCK[p])
+        with contextlib.redirect_stdout(self.out):
+            changes = install.plan(self.p, selected, built=built)
+            install.do_install(self.p, selected, changes, "h", backups=self.tmp / "backups2")
+        first = install.host_backups("h", self.tmp / "backups")
+        later = install.host_backups("h", self.tmp / "backups2")
+        self.uninstall(later + first if later[0].name > first[0].name else first + later)
+        self.check_gone()
+
+    def test_the_pc_writes_the_list_and_keeps_what_was_added(self):
+        self.install_old()
+        install.write_module_list(self.p, ["fan", "self-update"])
+        self.assertEqual(install.read_module_list(self.p), (["fan", "self-update"], []))
+        self.p.install(install.module_list_bytes(["fresh"], ["fresh"]), install.MODULE_LIST, "root", "root", "644")
+        install.write_module_list(self.p, ["idle", "self-update"])
+        self.assertEqual(install.read_module_list(self.p), (["fresh", "idle", "self-update"], ["fresh"]))
+
+    def test_no_list_without_the_updater(self):
+        self.install_old(("fan", "idle"))
+        install.write_module_list(self.p, ["fan", "idle"])
+        self.assertNotIn(install.MODULE_LIST, self.snapshot())
+
+
 class TakeOutTest(unittest.TestCase):
     def spec(self, edits, previous):
         return [{"id": "idle", "files": {CFG: {"edits": edits, "previous": previous}}}]

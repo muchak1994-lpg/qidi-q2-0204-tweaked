@@ -922,6 +922,25 @@ def is_state_action(action):
             or action[0] in ("moonraker-db", "timezone", "pc-timezone", "fluidd-card", "fluidd-console-filters"))
 
 
+ADDABLE_ACTIONS = {("chattr", "+i"), ("systemctl", "enable"), ("systemctl", "disable"),
+                   ("systemctl", "daemon-reload"), ("systemctl", "restart")}
+
+
+def printer_can_add(module, stock_index):
+    """A module new to every install that the update from Fluidd can put on a printer by itself. Everything else waits
+    for the installer on the PC: a question for the owner, the screen program, files made from QIDI's own or fetched
+    from elsewhere, and settings that need the PC."""
+    files = module.get("files", {})
+    if not files or not module.get("default", True):
+        return False
+    if any(module.get(key) for key in ("generate", "question", "sources")):
+        return False
+    for path, spec in files.items():
+        if spec.get("byte_edits") or spec.get("generator") or ("source" in spec and path in stock_index):
+            return False
+    return all(tuple(a[:2]) in ADDABLE_ACTIONS for a in module.get("actions", []))
+
+
 TZ_NAME = __import__("re").compile(r"^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$")
 
 
@@ -1545,7 +1564,37 @@ UPDATE_VERSION = "/usr/local/lib/q2-update/VERSION"  # the update writes this fi
 UPDATE_SERVICES = ["q2-update.path", "q2-update.service", "q2-update-resume.service"]
 UPDATE_FOLDERS = ("/var/lib/q2-update", "/usr/local/lib/q2-update")  # its notes and requests; the folder of its files
 UPDATE_PENDING = UPDATE_FOLDERS[0] + "/pending.json"  # the note of an update that is not finished
+# The modules that are installed, for the uninstall from the PC. The PC writes it after a run that finished, the
+# update from Fluidd after each update; "added": put there by the update, so no backup on any PC knows them.
+MODULE_LIST = UPDATE_FOLDERS[0] + "/modules.json"
 UPDATE_BUSY = ("activating", "active", "reloading", "deactivating")
+
+
+def parse_module_list(data):
+    """(installed modules, those the update from Fluidd added); two empty lists for a missing or damaged list."""
+    try:
+        found = json.loads(data.decode("utf-8"))
+        return tuple(sorted({str(mid) for mid in found[key]}) for key in ("modules", "added"))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return [], []
+
+
+def module_list_bytes(modules, added):
+    return (json.dumps({"modules": sorted(modules), "added": sorted(added)}, indent=1) + "\n").encode("utf-8")
+
+
+def read_module_list(p):
+    return parse_module_list(p.read(MODULE_LIST)) if p.sha(MODULE_LIST) else ([], [])
+
+
+def write_module_list(p, ids):
+    """After a run of the installer that finished. Only a printer with the update from Fluidd keeps the list."""
+    if "self-update" not in ids:
+        return
+    modules, added = read_module_list(p)
+    data = module_list_bytes(set(modules) | set(ids), added)
+    if p.sha(MODULE_LIST) != sha(data):
+        p.install(data, MODULE_LIST, "root", "root", "644")
 
 
 def check_updater_idle(p):
@@ -1664,8 +1713,15 @@ def do_uninstall(p, backup):
     check_not_newer(p)
     project, history = build.load_modules(), load_history()
     ids = {mid for b in found for mid in json.loads((b / "install.json").read_text(encoding="utf-8")).get("modules", [])}
+    listed, added = read_module_list(p)
+    ids |= set(listed)
     installed = [m for m in project if m["id"] in ids]
+    fetched = [m for m in installed if m["id"] in added]  # added from Fluidd: ours, though no backup says so
     updater = "self-update" in ids
+    # A later run of this installer may have backed up what the update put there: that is not an original to go back to.
+    made = {path for m in fetched for path, spec in m.get("files", {}).items() if spec.get("base") != "printer"}
+    made -= {path for m in installed if m not in fetched for path in m.get("files", {})}
+    files = {path: entry for path, entry in files.items() if path not in made}
     remove_retired(p, find_retired(p))
     if updater:
         p.action(["systemctl", "stop"] + UPDATE_SERVICES, check=False)  # no update may run while the files go back
@@ -1708,10 +1764,10 @@ def do_uninstall(p, backup):
         else:
             p.remove(path)
         print("  restored:", path)
-    if updater and complete:
-        remove_added_by_update(p, installed, set(files), history)
+    if updater and (complete or fetched):
+        remove_added_by_update(p, installed if complete else fetched, set(files), history)
     check_idle_before_restart(p, "the uninstall")
-    for action in all_actions:
+    for action in all_actions + [a for m in fetched for a in m.get("actions", []) if a not in all_actions]:
         undo = undo_action(action)
         if undo:
             p.action(undo, check=False)
@@ -2218,6 +2274,7 @@ def main(argv=None):
             remove_retired(p, retired)
             if changes or actions or resumed:
                 do_install(p, selected, changes, args.host, actions=actions, resumed=resumed)
+        write_module_list(p, [m["id"] for m in selected])
         if "phone-notifications" in extra:
             # asked for with --with / --notify yes: set it up right away (an update that only keeps it does not)
             configure_notify(p, args.host)
@@ -2227,6 +2284,7 @@ def main(argv=None):
             selected, args, interactive, _ask_yes_no,
             lambda sel: install_round(p, sel, args.host),
             lambda: configure_notify(p, args.host))
+        write_module_list(p, [m["id"] for m in selected])  # with the extras answered yes to
         if any(m["id"] == "thr-accel-check" for m in selected):
             mode = args.toolhead
             if mode == "ask" and not sys.stdin.isatty():

@@ -110,9 +110,9 @@ Anyone who knows the secret command channel could resume or cancel a paused prin
 It comes with every install so everyone can get new versions. When a newer release is published, a window in Fluidd
 offers **Install** (also by hand: `TWEAKED_UPDATE_CHECK`, then `TWEAKED_UPDATE CONFIRM=YES`). The printer downloads the
 release itself, checks the project's signature before it changes anything, waits while a print runs or a heater is
-on, and puts the old files back if something fails. A release is installed completely or not at all: when it brings new
-modules, a change of the screen program or something else only the PC can do, or you changed a module's file yourself,
-the printer says so and changes nothing. If the power goes out during an update and Klipper cannot start afterwards, the
+on, and puts the old files back if something fails. A release is installed completely or not at all: new modules are added
+too, but when one of them (or the release) needs something only the PC can do, such as a change of the screen program,
+or you changed a module's file yourself, the printer says so and changes nothing. If the power goes out during an update and Klipper cannot start afterwards, the
 printer finishes or undoes the update by itself after it starts (allow about ten minutes); if Klipper starts normally,
 the console asks you to run `TWEAKED_UPDATE CONFIRM=YES`. Anyone who can open your Fluidd can start an update (only to
 a release signed with the project's key).

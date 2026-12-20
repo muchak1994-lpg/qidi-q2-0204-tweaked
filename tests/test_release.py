@@ -10,9 +10,11 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import ed25519  # noqa: E402
+import firmware  # noqa: E402
 import release  # noqa: E402
 
 
@@ -103,9 +105,18 @@ BEFORE = {
 class ForTheComputer(unittest.TestCase):
     """What the printer cannot see for itself must be written down in modules/NEEDS-PC.json, for good."""
 
-    def repo(self, d, tag="v1.5.0", listed=None):
+    def setUp(self):  # CI has no QIDI package: no stock files here
+        patched = mock.patch.object(firmware, "load_index", lambda: {"files": {}})
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def repo(self, d, tag="v1.5.0", listed=None, updater="if install.printer_can_add(module, stock):\n"):
         repo = Path(d)
         git(repo, "init", "-q")
+        if updater:
+            files = repo / "modules" / "self-update" / "files"
+            files.mkdir(parents=True)
+            (files / "q2_update.py").write_text(updater, encoding="utf-8")
         for mid, spec in BEFORE.items():
             folder = repo / "modules" / mid
             folder.mkdir(parents=True)
@@ -164,6 +175,30 @@ class ForTheComputer(unittest.TestCase):
                     with self.assertRaisesRegex(release.ReleaseError, "(?s)%s: .*NEEDS-PC.json" % mid):
                         release.needs_pc(self.now(**{mid: spec}), "1.5.1", repo)
 
+    def test_a_new_module_right_after_an_updater_that_adds_none_needs_an_entry(self):
+        """Printers with 1.5.3 would be offered Install and then refuse: the new updater goes out first, alone."""
+        new = [{"id": "new", "files": {"/usr/local/lib/new.py": {"source": "n.py"}}}]
+        for updater in (None, "# it cannot add modules\n"):
+            with self.subTest(updater), tempfile.TemporaryDirectory() as d:
+                repo = self.repo(d, updater=updater)
+                with self.assertRaisesRegex(release.ReleaseError, "(?s)new: .*without new modules first.*NEEDS-PC.json"):
+                    release.needs_pc(self.now() + new, "1.5.1", repo)
+                self.assertEqual(release.needs_pc(self.now(), "1.5.1", repo), {})  # the updater alone
+
+    def test_a_new_module_the_printer_cannot_add_needs_an_entry(self):
+        add = {"/usr/local/lib/new.py": {"source": "n.py"}}
+        cases = {"a question": {"files": add, "question": "?"}, "no files": {"actions": [["x"]]},
+                 "an action": {"files": add, "actions": [["fluidd-card", "x"]]},
+                 "bytes": {"files": {"/home/qidi/prog": {"byte_edits": [[0, "aa", "bb"]]}}}}
+        with tempfile.TemporaryDirectory() as d:
+            repo = self.repo(d)
+            for name, spec in cases.items():
+                with self.subTest(name):
+                    with self.assertRaisesRegex(release.ReleaseError, "(?s)new: .*NEEDS-PC.json"):
+                        release.needs_pc(self.now() + [dict(spec, id="new")], "1.5.1", repo)
+            left_out = dict(cases["a question"], id="new", default=False)
+            self.assertEqual(release.needs_pc(self.now() + [left_out], "1.5.1", repo), {})
+
     def test_without_the_tag_of_an_earlier_release_nothing_is_compared_so_none_is_made(self):
         """gh release create makes the tag on GitHub only: without git fetch --tags 1.5.1 would go out unchecked."""
         with tempfile.TemporaryDirectory() as d:
@@ -177,7 +212,7 @@ class ForTheComputer(unittest.TestCase):
             same = self.now(code={"files": {}},  # another module still edits the file, so the printer takes it out
                             act={"short": "other words"},
                             own={"files": dict(BEFORE["own"]["files"], **{"/usr/local/lib/c.py": {"source": "c.py"}})})
-            more = [{"id": "new", "actions": [["x"]]}, {"id": "heir", "files": {"/home/qidi/a.py": {"edits": edits("y")}}}]
+            more = [{"id": "new", "files": {"/usr/local/lib/new.py": {"source": "n.py"}}}, {"id": "heir", "files": {"/home/qidi/a.py": {"edits": edits("y")}}}]
             self.assertEqual(release.needs_pc(same + more, "1.5.1", repo), {})
 
     def test_every_listed_release_up_to_this_one_travels_with_it(self):

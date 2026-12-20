@@ -18,12 +18,14 @@ What an update does, in order (nothing on the printer changes before step 5):
   3. the printer must be idle, on the firmware the release is for, with enough free disk space; the zip is downloaded
      to the disk and must have the size and SHA-256 the signed manifest names
   4. all or nothing: when a part of the release cannot be installed here (a module in a state this update does not
-     know, and with it every module that shares a QIDI code file with it; a module new to every install; a release
-     marked for the computer), nothing is changed and the owner is sent to the installer on the PC
+     know, and with it every module that shares a QIDI code file with it; a module new to every install that only the
+     installer on the PC can add, see printer_can_add in tools/install.py; a release marked for the computer),
+     nothing is changed and the owner is sent to the installer on the PC
   5. the old files are saved and the new ones written with the installer's own code (tools/install.py), module actions
      run and services restart - never while a print runs: then the files stay and the restart waits for the next run
   6. Klipper must be ready again; if not, or if anything fails after step 5 began, the saved files of this run are put
-     back. After a finished update nothing of it is left on the printer except the new files.
+     back. After a finished update nothing of it is left on the printer except the new files and
+     modules.json in the state folder: the list of installed modules, which the uninstall from the PC reads.
 """
 import hashlib
 import json
@@ -445,6 +447,17 @@ class Updater:
             else:
                 installed[mid] = module
 
+        added = manifest.get("added", {})
+        self.added_now = []  # modules new to every install that this update puts on the printer
+        for module in modules:
+            mid = module["id"]
+            first = parse_version(added.get(mid))
+            kinds = {s for s, _ in states.get(mid, [])}
+            if (first and first > have and kinds and kinds <= {"new", "needed"}
+                    and self.install.printer_can_add(module, stock)):
+                installed[mid] = module
+                self.added_now.append(mid)
+
         while True:
             self._share_fate(installed, left, code)
             problem = self._cannot_build(installed, code, configs)
@@ -626,6 +639,8 @@ class Updater:
                     raise UpdateError("%s is still QIDI's original: use the installer on the PC" % path)
             changes.extend(edited)
             changes.sort(key=lambda c: c[0] == self.lib + "/VERSION")  # last: until then the old version is installed
+            if self.added_now:
+                self.say("Tweaked update: New in this release: %s." % ", ".join(sorted(self.added_now)))
             self.say("Tweaked update %s: %d file(s) change." % (manifest["version"], len(changes)))
             waiting = self._install(manifest, selected, changes)
         if waiting:
@@ -641,7 +656,7 @@ class Updater:
         (self.state / "run").mkdir(parents=True, exist_ok=True)
         run = Path(tempfile.mkdtemp(prefix="run-", dir=str(self.state / "run")))
         pending = {"stage": "installing", "version": manifest["version"], "run": run.name, "modules": touched,
-                   "defs": defs}
+                   "defs": defs, "list": {"modules": [m["id"] for m in selected], "added": sorted(self.added_now)}}
         self._save_pending(pending)
         try:
             self.install.do_install(self.p, selected, changes, HOST, backups=run, resumed=set())
@@ -666,6 +681,7 @@ class Updater:
             except UpdateError as exc:
                 self.say("Tweaked update failed: %s - putting the old files back." % exc)
                 raise self._take_back(pending, "the update", klipper_down=True)
+        self._note_modules(pending)
         self._forget(run)
         return None
 
@@ -764,6 +780,7 @@ class Updater:
                     self._forget(None)
                     raise UpdateError("%s: look at the printer screen" % exc)
                 raise self._take_back(pending, "the earlier update", klipper_down=True)
+        self._note_modules(pending)
         self._forget(run)
         return "Restarted the services the earlier update was waiting for."
 
@@ -789,6 +806,8 @@ class Updater:
                 if not ours:
                     changed.append(path)  # written since by somebody else (the installer on the PC?): it stays
                 elif entry["kind"] == "new":
+                    if path.startswith("/etc/systemd/system/"):  # while the unit is still there to be switched off
+                        self.p.action(["systemctl", "disable", "--now", path.rsplit("/", 1)[1]], check=False)
                     self.p.remove(path)
                 elif current != entry.get("old_sha256"):
                     owner, group, mode = entry.get("stat") or self.install.default_owner(path)
@@ -813,7 +832,9 @@ class Updater:
         if changed:
             back += " (left as they are, changed since: %s)" % ", ".join(changed)
         touched.update(data.get("resumed", []))
-        defs = [dict(d, actions=[a for a in d.get("actions", []) if not self.install.is_state_action(a)])
+        gone = set(pending.get("list", {}).get("added", []))  # taken out again: only systemd has to hear of it
+        defs = [dict(d, actions=[a for a in d.get("actions", []) if not self.install.is_state_action(a)
+                                 and (d["id"] not in gone or a[:2] == ["systemctl", "daemon-reload"])])
                 for d in pending["defs"] if d["id"] in touched]
         if not defs:
             self._forget(run)
@@ -887,6 +908,30 @@ class Updater:
             os.fsync(f.fileno())
         os.replace(str(tmp), str(self.pending_file))
 
+    def _note_modules(self, pending):
+        """Add what a finished update left installed to the list on the printer. The uninstall from the PC reads it:
+        no backup on the PC knows a module the printer added by itself. Written last, so only whole modules get in."""
+        wanted = pending.get("list")
+        if not wanted:
+            return
+        path = self.state / "modules.json"
+        try:
+            try:
+                old = path.read_bytes()
+            except FileNotFoundError:
+                old = None
+            modules, added = self.install.parse_module_list(old)
+            data = self.install.module_list_bytes(set(modules) | set(wanted["modules"]),
+                                                  set(added) | set(wanted["added"]))
+            tmp = path.with_name("modules.json.tmp")
+            with open(str(tmp), "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(str(tmp), str(path))
+        except OSError as exc:
+            self.say("Tweaked update: the list of modules could not be written (%s)." % first_line(exc))
+
     def _forget(self, run):
         self._unlink(self.pending_file)
         if run is not None:
@@ -898,6 +943,7 @@ class Updater:
         for folder in (self.state / "download", self.state / "run"):
             shutil.rmtree(str(folder), ignore_errors=True)
         self._unlink(self.pending_file.with_name("pending.json.tmp"))
+        self._unlink(self.pending_file.with_name("modules.json.tmp"))
 
     @staticmethod
     def _unlink(path):

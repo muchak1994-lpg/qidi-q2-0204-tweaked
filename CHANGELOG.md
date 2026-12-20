@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **The update from Fluidd can add new modules** (`self-update`): configuration and code edits, new files of ours, switching services on or off. The screen program, questions, and files made from QIDI's own still need the PC. The printer keeps a list of installed modules, and the uninstall from the PC removes what the update added. From the release after the one that brings this. Tested on a PC only.
+
 ## 1.5.3 - 2026-12-19
 **Install once from the PC** (`install.bat`): this release adds a module, and the update button cannot add modules.
 

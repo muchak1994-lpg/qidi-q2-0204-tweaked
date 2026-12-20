@@ -227,9 +227,19 @@ def listed_for_pc(repo):
     return listed
 
 
-def computer_changes(modules, previous):
-    """What differs from the modules of the release before and no printer can do, or even notice, by itself."""
+def computer_changes(modules, previous, can_add=True):
+    """What differs from the modules of the release before and no printer can do, or even notice, by itself.
+    can_add: the updater in the release before adds new modules (the one in 1.5.3 and older refuses them)."""
+    import firmware
+    import install
     now, found = {m["id"]: m for m in modules}, []
+    for mid, new in sorted(now.items()):  # new to every install: the printer adds only some kinds
+        if new.get("default", True) and (mid not in previous or not previous[mid].get("default", True)):
+            if not install.printer_can_add(new, firmware.load_index()["files"]):
+                found.append("%s: a new module the printer cannot add" % mid)
+            elif not can_add:
+                found.append("%s: a new module, and the updater in the release before cannot add any: make a release "
+                             "without new modules first" % mid)
     edited = {p for m in modules for p, s in m.get("files", {}).items() if s.get("edits")}
     for mid, old in sorted(previous.items()):
         new = now.get(mid)
@@ -257,6 +267,14 @@ def computer_changes(modules, previous):
     return found
 
 
+def updater_adds_modules(repo, version):
+    """Whether the updater that a release put on the printers can add a new module."""
+    name = "modules/self-update/files/q2_update.py"
+    if not _git(repo, ["ls-tree", "v" + version, "--", name]):
+        return False
+    return b"printer_can_add(" in _git(repo, ["cat-file", "blob", "v%s:%s" % (version, name)])
+
+
 def needs_pc(modules, version, repo=REPO):
     """{release: why} up to `version`, for the manifest. ReleaseError when this release has changes only the PC
     installer can make and is not listed."""
@@ -268,7 +286,8 @@ def needs_pc(modules, version, repo=REPO):
         raise ReleaseError("the tag of the release before %s is not here, so nothing can be compared: git fetch --tags"
                            % version)
     if before and _number(before) >= FIRST_FOR_PRINTERS and version not in listed:
-        found = computer_changes(modules, {m["id"]: m for v, m in releases if v == before})
+        found = computer_changes(modules, {m["id"]: m for v, m in releases if v == before},
+                                 can_add=updater_adds_modules(repo, before))
         if found:
             raise ReleaseError("release %s needs the computer, compared with %s:\n  %s\nWrite \"%s\": \"why\" into "
                                "modules/NEEDS-PC.json, commit it and make the release again."

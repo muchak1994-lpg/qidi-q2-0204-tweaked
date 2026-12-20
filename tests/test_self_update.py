@@ -201,8 +201,16 @@ class World:
                            free_space=lambda path: self.free)
 
     def leftovers(self):
-        """Everything under the state folder: a successful or undone update leaves nothing behind."""
-        return sorted(str(p.relative_to(self.state_dir)) for p in self.state_dir.rglob("*") if p.is_file())
+        """Everything under the state folder: a successful or undone update leaves nothing behind. The list of
+        installed modules is meant to stay, so it is not counted."""
+        return sorted(str(p.relative_to(self.state_dir)) for p in self.state_dir.rglob("*")
+                      if p.is_file() and p.name != "modules.json")
+
+
+    def module_list(self):
+        """The list of installed modules as it is on the disk, None when there is none."""
+        path = self.state_dir / "modules.json"
+        return path.read_bytes() if path.is_file() else None
 
 
 class Case(unittest.TestCase):
@@ -225,6 +233,7 @@ class Case(unittest.TestCase):
             self.assertEqual(self.w.get(path), data, path)
         self.assertEqual(len(self.w.restarts()), restarts, self.w.restarts())
         self.assertEqual(self.w.leftovers(), [])
+        self.assertIsNone(self.w.module_list())  # only a finished update writes it
 
     def refuses(self, fragment=""):
         with self.assertRaises(q2u.UpdateError) as ctx:
@@ -288,9 +297,10 @@ class HappyPath(Case):
     def whole_refused(self, *modules):
         """The release cannot be installed completely: nothing changes, the zip is not even fetched, and the modules
         that stand in the way are named (the author, 5.12.2026: all or nothing)."""
-        before = {path: self.w.get(path) for path in self.w.old}
+        before, listed = {path: self.w.get(path) for path in self.w.old}, self.w.module_list()
         with self.assertRaises(q2u.UpdateError) as ctx:
             self.run_update()
+        self.assertEqual(self.w.module_list(), listed)
         text = str(ctx.exception)
         self.assertIn("nothing was changed", text)
         self.assertIn("installer on the PC", text)
@@ -330,16 +340,6 @@ class HappyPath(Case):
         mods = modules() + [dict({"id": "fresh", "files": {path: {"source": "x"}}}, **extra)]
         self.w.publish(mods=mods, files=dict(shipped("1.0.1"), **{path: b"print('new')\n"}), added={"fresh": first})
         return path
-
-    def test_a_module_that_is_new_in_this_release_stops_the_whole_update(self):
-        path = self.fresh("1.0.1")
-        self.whole_refused("fresh")
-        self.assertFalse((self.w.root / path.lstrip("/")).exists())
-
-    def test_a_new_module_without_files_stops_it_too(self):
-        self.w.publish(mods=modules() + [{"id": "switch-off", "actions": [["systemctl", "disable", "x"]]}],
-                       added={"switch-off": "1.0.1"})
-        self.whole_refused("switch-off")
 
     def test_a_new_optional_module_or_one_left_out_before_stops_nothing(self):
         for first, extra in (("1.0.1", {"default": False}), ("1.0.0", {})):
@@ -457,6 +457,174 @@ class HappyPath(Case):
         text = self.run_update()
         self.assertEqual(self.w.get(LIBFILE), b"qidi's library")
         self.assertIn("installed", text)
+
+
+FRESH = "/usr/local/lib/q2-fresh/fresh.py"
+UNIT = "/etc/systemd/system/q2-fresh.service"
+FRESH_LINE = [["gcode:\n", "description: fresh\ngcode:\n"]]
+
+
+class NewModules(Case):
+    """A module that joins every install with this release is added by the updater, when the printer can do all of
+    it (owner, 19.12.2026). The screen program and what reads QIDI's own files stay with the PC installer."""
+
+    whole_refused = HappyPath.whole_refused
+
+    def publish_fresh(self, version="1.0.1", first="1.0.1", stock=None, **change):
+        for path in (FRESH, UNIT):
+            OWNERS[path] = ["fresh"]
+            self.addCleanup(OWNERS.pop, path, None)
+        module = {"id": "fresh",
+                  "files": {FRESH: {"source": "x"}, UNIT: {"source": "x"},
+                            CFG: {"base": "printer", "edits": FRESH_LINE}},
+                  "actions": [["systemctl", "daemon-reload"], ["systemctl", "enable", "--now", "q2-fresh.service"],
+                              ["systemctl", "restart", "q2-fresh.service"]],
+                  "restart": ["moonraker"]}
+        module.update(change)
+        self.w.units = ["q2-fresh.service|present|disabled|inactive"]  # what systemd says once the file is there
+        files = dict(shipped(version), **{FRESH: b"print('new')\n", UNIT: b"[Service]\n"})
+        self.w.publish(version=version, mods=modules() + [module], files=files, added={"fresh": first}, stock=stock)
+
+    def listed(self):
+        return json.loads((self.w.state_dir / "modules.json").read_text(encoding="utf-8"))
+
+    def there(self, path):
+        return (self.w.root / path.lstrip("/")).exists()
+
+    def test_it_is_added_and_written_down(self):
+        self.publish_fresh()
+        text = self.run_update()
+        self.assertIn("New in this release: fresh", text + "".join(self.w.said))
+        self.assertEqual(self.w.get(FRESH), b"print('new')\n")
+        self.assertEqual(self.w.get(UNIT), b"[Service]\n")
+        self.assertIn(b"description: fresh", self.w.get(CFG))
+        self.assertIn("systemctl enable --now q2-fresh.service", "\n".join(self.w.commands))
+        self.assertIn("fresh", self.listed()["modules"])
+        self.assertIn("thing", self.listed()["modules"])
+        self.assertEqual(self.listed()["added"], ["fresh"])
+        self.assertEqual(self.w.leftovers(), [])
+
+    def test_the_next_release_keeps_it_among_the_added(self):
+        self.publish_fresh()
+        self.run_update()
+        self.publish_fresh(version="1.0.2")
+        self.assertIn("1.0.2 installed", self.run_update())
+        self.assertEqual(self.listed()["added"], ["fresh"])
+
+    def test_it_is_added_also_when_its_first_release_was_skipped(self):
+        self.publish_fresh(version="1.0.2", first="1.0.1")
+        self.run_update()
+        self.assertTrue(self.there(FRESH))
+
+    def pc_only(self, **change):
+        self.publish_fresh(**change)
+        self.whole_refused("fresh")
+        self.assertFalse(self.there(FRESH))
+        self.assertFalse((self.w.state_dir / "modules.json").exists())
+
+    def test_a_question_needs_the_pc(self):
+        self.pc_only(question="Which one?")
+
+    def test_files_from_qidis_own_need_the_pc(self):
+        self.pc_only(sources="sources.json")
+
+    def test_a_fluidd_card_needs_the_pc(self):
+        self.pc_only(actions=[["fluidd-card", "x"]])
+
+    def test_removing_something_needs_the_pc(self):
+        self.pc_only(actions=[["rm", "-f", "/tmp/x"]])
+
+    def test_a_change_of_the_screen_program_needs_the_pc(self):
+        self.pc_only(files={SCREEN: {"byte_edits": [[5, "bb", "cc"]]}})
+
+    def test_a_module_without_files_needs_the_pc(self):
+        self.w.publish(mods=modules() + [{"id": "switch-off", "actions": [["systemctl", "disable", "x"]]}],
+                       added={"switch-off": "1.0.1"})
+        self.whole_refused("switch-off")
+
+    def test_an_own_file_over_one_of_qidis_needs_the_pc(self):
+        self.w.put(FRESH, b"qidi's")
+        self.publish_fresh(stock={FRESH: sha(b"qidi's")})
+        self.whole_refused("fresh")
+        self.assertEqual(self.w.get(FRESH), b"qidi's")
+
+    def test_a_hand_made_file_in_its_place_stops_the_update(self):
+        self.publish_fresh()
+        self.w.put(FRESH, b"mine")
+        self.whole_refused("fresh")
+        self.assertEqual(self.w.get(FRESH), b"mine")
+
+    def test_lines_that_do_not_fit_stop_the_update_before_the_download(self):
+        self.publish_fresh(files={FRESH: {"source": "x"}, UNIT: {"source": "x"},
+                                  CFG: {"base": "printer", "edits": [["[gcode_macro Z]\n", "# z\n"]]}})
+        self.whole_refused("fresh")
+        self.assertFalse(self.there(FRESH))
+
+    def with_a_code_change(self):
+        change = [["def b():\n", "# fresh\ndef b():\n"]]
+        self.publish_fresh(files={FRESH: {"source": "x"}, UNIT: {"source": "x"}, CODE: {"edits": change}})
+        return change
+
+    def test_its_change_of_qidis_code_joins_the_changes_of_the_others(self):
+        change = self.with_a_code_change()
+        self.run_update()
+        self.assertEqual(self.w.get(CODE), edited(CODE_ORIGINAL, A_NEW, B, change))
+        self.assertEqual(self.listed()["added"], ["fresh"])
+
+    def test_a_failed_update_takes_its_change_of_qidis_code_out_again(self):
+        self.with_a_code_change()
+
+        def fail():
+            self.w.klipper_ready = False
+            self.w.after_restart = None
+        self.w.after_restart = fail
+        with self.assertRaises(q2u.UpdateError):
+            self.run_update()
+        self.assertEqual(self.w.get(CODE), self.w.old[CODE])
+        self.assertFalse(self.there(FRESH))
+
+    def test_a_failed_update_takes_the_new_module_out_again(self):
+        self.publish_fresh()
+
+        def fail():
+            self.w.klipper_ready = False
+            self.w.after_restart = None
+        self.w.after_restart = fail
+        with self.assertRaises(q2u.UpdateError):
+            self.run_update()
+        self.assertFalse(self.there(FRESH))
+        self.assertFalse(self.there(UNIT))
+        self.assertEqual(self.w.get(CFG), self.w.old[CFG])
+        ran = "\n".join(self.w.commands)
+        self.assertIn("systemctl disable --now q2-fresh.service", ran)
+        self.assertEqual(ran.count("systemctl restart q2-fresh.service"), 1)
+        self.assertFalse((self.w.state_dir / "modules.json").exists())
+        self.assertEqual(self.w.leftovers(), [])
+
+    def test_an_update_waiting_for_a_restart_lists_it_only_when_it_is_done(self):
+        self.publish_fresh()
+
+        def print_started():
+            self.w.print_state = "printing"
+        real = self.w.p.install
+
+        def install_then_print(data, path, owner, group, mode):
+            real(data, path, owner, group, mode)
+            if path == VER:
+                print_started()
+        self.w.p.install = install_then_print
+        self.assertIn("the restart waits", self.run_update())
+        self.assertFalse((self.w.state_dir / "modules.json").exists())
+        self.w.print_state = "standby"
+        self.w.p.install = real
+        self.run_update()
+        self.assertEqual(self.listed()["added"], ["fresh"])
+
+    def test_a_damaged_list_is_written_again(self):
+        (self.w.state_dir / "modules.json").write_text("{", encoding="utf-8")
+        self.publish_fresh()
+        self.run_update()
+        self.assertEqual(self.listed()["added"], ["fresh"])
 
 
 class Refusals(Case):
@@ -851,6 +1019,7 @@ class AfterAStart(Case):
         for path, data in self.w.old.items():
             self.assertEqual(self.w.get(path), data, path)
         self.assertEqual(self.w.leftovers(), [])
+        self.assertIsNone(self.w.module_list())
 
     def test_the_printer_puts_the_old_files_back_on_its_own(self):
         self.cut_while_klipper_does_not_come_back()
@@ -977,6 +1146,44 @@ class AfterAStart(Case):
         self.assertEqual(q2u.serve(state=self.w.state_dir, make=self.w.updater, say=self.w.said.append), 0)
         self.assertEqual((self.w.said, self.w.restarts()), ([], []))
         self.assertEqual(list((self.w.state_dir / "request").iterdir()), [])
+
+
+class NewModulesAndAPowerCut(Case):
+    """The list names a module only when all of it is there, also when the power goes in the middle."""
+    publish_fresh, listed, there = NewModules.publish_fresh, NewModules.listed, NewModules.there
+    cut_while_writing, start_of_the_printer = AfterAStart.cut_while_writing, AfterAStart.start_of_the_printer
+    assert_old_files_and_nothing_left = AfterAStart.assert_old_files_and_nothing_left
+
+    def test_a_cut_while_writing_takes_it_out_again_and_lists_nothing(self):
+        self.publish_fresh()
+        self.cut_while_writing(7)  # every file but the last (VERSION)
+        self.assertTrue(self.there(FRESH) and self.there(UNIT))
+        self.assertIsNone(self.w.module_list())
+        self.w.broken = True
+        self.w.after_restart = lambda: setattr(self.w, "broken", self.there(FRESH))
+        self.assertEqual(self.start_of_the_printer(), 0)
+        self.assert_old_files_and_nothing_left()
+        self.assertFalse(self.there(FRESH) or self.there(UNIT))
+        ran = "\n".join(self.w.commands)
+        self.assertIn("systemctl disable --now q2-fresh.service", ran)
+        self.assertNotIn("systemctl restart q2-fresh.service", ran)
+
+    def test_a_cut_after_everything_is_written_lists_it_once_the_update_is_finished(self):
+        self.publish_fresh()
+        up = self.w.updater()
+
+        def cut(seconds):
+            raise PowerCut()
+        up.sleep = cut  # the power goes while the updater waits for Klipper
+        with self.assertRaises(PowerCut):
+            up.run_update()
+        self.assertIsNone(self.w.module_list())
+        self.start_of_the_printer()  # Klipper is ready: the owner is asked, nothing is finished yet
+        self.assertIsNone(self.w.module_list())
+        self.run_update()
+        self.assertTrue(self.there(FRESH))
+        self.assertEqual(self.listed()["added"], ["fresh"])
+        self.assertEqual(self.w.leftovers(), [])
 
 
 class StartUnit(unittest.TestCase):

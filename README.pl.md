@@ -108,9 +108,9 @@ Kto pozna tajny kanał komend, może wznowić albo anulować wstrzymany druk, wi
 Dołącza do każdej instalacji żeby każdy mógł dostać nowe wersje. Gdy pojawi się nowsze wydanie, okienko we Fluidd daje
 przycisk **Install** (ręcznie: `TWEAKED_UPDATE_CHECK`, potem `TWEAKED_UPDATE CONFIRM=YES`). Drukarka sama pobiera
 wydanie, sprawdza podpis projektu, zanim cokolwiek zmieni, nie rusza niczego podczas druku ani grzania, a przy błędzie
-przywraca stare pliki. Wydanie instaluje się w całości albo wcale: gdy przynosi nowe moduły, zmianę programu ekranu
-lub coś innego, co umie tylko komputer, albo plik któregoś modułu zmieniłeś ręcznie, drukarka mówi o tym i niczego nie
-zmienia. Jeśli w trakcie aktualizacji zniknie prąd i Klipper nie potrafi potem wystartować, drukarka po włączeniu sama
+przywraca stare pliki. Wydanie instaluje się w całości albo wcale: nowe moduły też są
+dokładane, ale gdy któryś z nich (albo wydanie) wymaga czegoś, co umie tylko komputer, np. zmiany programu ekranu,
+albo plik któregoś modułu zmieniłeś ręcznie, drukarka mówi o tym i niczego nie zmienia. Jeśli w trakcie aktualizacji zniknie prąd i Klipper nie potrafi potem wystartować, drukarka po włączeniu sama
 ją dokończy albo cofnie (daj jej około dziesięciu minut); jeśli Klipper wstanie normalnie, konsola poprosi o
 `TWEAKED_UPDATE CONFIRM=YES`. Aktualizację (tylko do wydania podpisanego kluczem projektu) może uruchomić każdy, kto
 otworzy Twojego Fluidda.
