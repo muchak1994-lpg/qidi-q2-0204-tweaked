@@ -308,6 +308,9 @@ class FromFluiddTest(Case):
     def test_the_message_and_a_window_with_install_and_not_now(self):
         self.assertEqual(self.due(self.notice()), "announced")
         self.assertIn("Open Fluidd and press Install in the window", self.fake.scripts[0])
+        for text in self.fake.scripts[:2]:  # the screen and the console: the check is for when there is no window
+            self.assertIn("press Install in the window. No window? Run TWEAKED_UPDATE_CHECK.", text)
+            self.assertNotIn("or run", text)
         window = self.window()
         self.assertIn("action:prompt_begin", window[0])
         self.assertTrue(any("Install|TWEAKED_UPDATE CONFIRM=YES|primary" in s for s in window), window)

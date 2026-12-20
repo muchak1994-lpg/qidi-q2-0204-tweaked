@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.8 - 2026-12-20
+From 1.5.3 to 1.5.7 it installs from Fluidd. From 1.5.2 and older: once from the PC (`install.bat`).
+
+- `update-notice`: the notice of a new release reads "Open Fluidd and press Install in the window. No window? Run TWEAKED_UPDATE_CHECK." (before: "press Install ..., or run ...", as if the two did the same).
+
 ## 1.5.7 - 2026-12-20
 From 1.5.3 to 1.5.6 it installs from Fluidd. From 1.5.2 and older: once from the PC (`install.bat`).
 

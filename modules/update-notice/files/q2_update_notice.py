@@ -69,8 +69,8 @@ def message(latest, current, can_update=False, last=False):
     console copy of it: see console_line). No semicolon, quote or hash: QIDI's Klipper cuts a G-code line there.
     Two variants only: it can be installed from Fluidd (can_update), or it needs the computer, whatever the reason."""
     if can_update:  # the update module is here, the release carries an update bundle and is not marked for the computer
-        text = ("New TWEAKED version %s (currently %s). Open Fluidd and press Install in the window, or run "
-                "TWEAKED_UPDATE_CHECK." % (text_of(latest), text_of(current)))
+        text = ("New TWEAKED version %s (currently %s). Open Fluidd and press Install in the window. No window? "
+                "Run TWEAKED_UPDATE_CHECK." % (text_of(latest), text_of(current)))
     else:
         text = "New TWEAKED version %s is ready. Attention: installation requires a computer." % text_of(latest)
     return text + (" Last reminder." if last else "")
@@ -80,8 +80,8 @@ def console_line(latest, current, can_update=False, last=False):
     """The line for Fluidd's console: a plain one. Red there is for errors, and an update is not one. It must not
     contain the words of the red copy ('New TWEAKED version'), which the console filter hides."""
     if can_update:
-        text = ("Tweaked update: version %s is ready (currently %s). Open Fluidd and press Install in the window, or run "
-                "TWEAKED_UPDATE_CHECK." % (text_of(latest), text_of(current)))
+        text = ("Tweaked update: version %s is ready (currently %s). Open Fluidd and press Install in the window. No window? "
+                "Run TWEAKED_UPDATE_CHECK." % (text_of(latest), text_of(current)))
     else:
         text = "Tweaked update: version %s is ready. Attention: installation requires a computer." % text_of(latest)
     return text + (" Last reminder." if last else "")
