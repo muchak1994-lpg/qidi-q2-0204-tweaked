@@ -262,15 +262,21 @@ def run_action(remote, action, *, manifest=None, backups, ask=input, say=print, 
     check_left_over(remote)
     try:
         say("Copying the engine to the printer ...")
-        stage(remote, firmware)
-        say("Reading the toolhead (read only; Klipper and the screen stop for a minute) ...")
-        busy = "read"
-        start(remote, "snapshot", "--out", "thr-now", "--owner", owner)
-        status = wait_for(remote, say, poll, sleep, "reading")
-        busy = None
+        # The engine reads only a head whose firmware is in the manifest it was given. A backup must work whichever known
+        # firmware the head holds, so it tries the other manifests when the first one does not know the head.
+        for name in ([firmware] + [n for n in sorted(FIRMWARES) if n != firmware]) if action == "backup" else [firmware]:
+            stage(remote, name)
+            say("Reading the toolhead (read only; Klipper and the screen stop for a minute) ...")
+            busy = "read"
+            out = "thr-now" if name == firmware else "thr-now-" + name  # the engine refuses a folder that exists
+            start(remote, "snapshot", "--out", out, "--owner", owner)
+            status = wait_for(remote, say, poll, sleep, "reading")
+            busy = None
+            if status.get("result") == "ok":
+                break
         if status.get("result") != "ok":
             raise ThrError(status.get("message") or "could not read the toolhead")
-        snapshot = read_snapshot(remote, "thr-now")
+        snapshot = read_snapshot(remote, out)
         backup_dir = save_backup(snapshot, backups)
         say("Toolhead copy saved on the PC: %s" % backup_dir)
         if action == "backup":

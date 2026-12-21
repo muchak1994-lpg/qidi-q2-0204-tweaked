@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -149,6 +150,50 @@ class Staging(unittest.TestCase):
     def test_the_vendor_files_are_not_touched(self):
         want = "8619820de91730a37be0e67dd66d38b2671c01b1b7508a032c5ec11f417cd5e1"
         self.assertEqual(sha((REPO / "tools/vendor/valveoil-thr" / ENGINE_NAME).read_bytes()), want)
+
+
+class BackupOfAnyKnownFirmware(unittest.TestCase):
+    """The engine only reads a head whose firmware is in the manifest it was given. A backup (and status) must not
+    fail on a head that holds the other known firmware: 21.12.2026 the plain `backup` was refused on the q2t head."""
+
+    def run_backup(self, holds):
+        from unittest import mock
+        staged = []
+        snapshot = {"bootloader.bin": b"B" * 32768, "application.bin": b"A" * 35056}
+
+        def stage(remote, firmware="fifo"):
+            staged.append(firmware)
+
+        def wait_for(remote, say, poll, sleep, what):
+            return {"result": "ok" if staged[-1] == holds else "failed", "message": "Unrecognized THR image"}
+
+        said, outs, read = [], [], []
+
+        def start(remote, mode, *args):
+            outs.append(args[args.index("--out") + 1])
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(thr_flash, "stage", stage), mock.patch.object(thr_flash, "start", start), \
+                mock.patch.object(thr_flash, "wait_for", wait_for), mock.patch.object(thr_flash, "check_left_over", lambda r: None), \
+                mock.patch.object(thr_flash, "read_snapshot", lambda r, n: read.append(n) or snapshot), \
+                mock.patch.object(thr_flash, "save_logs", lambda r, b: Path(tmp)):
+            remote = mock.Mock()
+            remote.get.return_value = b'{"result": "ok"}'
+            result = thr_flash.run_action(remote, "backup", backups=Path(tmp), say=said.append, idle_check=None)
+        self.assertEqual(len(set(outs)), len(outs), "the engine refuses an output folder that exists: %s" % outs)
+        self.assertEqual(read, outs[-1:])
+        return result, staged, said
+
+    def test_a_head_with_the_default_firmware_is_read_at_once(self):
+        result, staged, _ = self.run_backup("fifo")
+        self.assertEqual((result, staged), ("ok", ["fifo"]))
+
+    def test_a_head_with_the_q2t_firmware_is_read_with_its_manifest(self):
+        result, staged, _ = self.run_backup("q2t")
+        self.assertEqual((result, staged), ("ok", ["fifo", "q2t"]))
+
+    def test_a_head_with_neither_still_fails_and_writes_nothing(self):
+        with self.assertRaises(thr_flash.ThrError):
+            self.run_backup("none")
 
 
 class Words(unittest.TestCase):
