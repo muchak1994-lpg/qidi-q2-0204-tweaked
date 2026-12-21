@@ -1,5 +1,6 @@
 {
  "1.5.1": "this release adds new modules (klipper-ram-lock, and the optional automm3-calibration); the update from Fluidd cannot add modules",
  "1.5.2": "this release removes a module (chamber-fan-off-at-end); the update from Fluidd cannot remove modules",
- "1.5.3": "this release adds a new module (qidi-macro-bugs); the update from Fluidd cannot add modules"
+ "1.5.3": "this release adds a new module (qidi-macro-bugs); the update from Fluidd cannot add modules",
+ "1.5.10": "this release brings a module that needs the computer (automm3-calibration, which downloads files) and adds the kernel step to every install; the update from Fluidd cannot do that"
 }
