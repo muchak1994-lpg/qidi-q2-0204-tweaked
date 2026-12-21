@@ -629,6 +629,8 @@ class Updater:
 
     def _apply(self, manifest, have, zip_path):
         installed, code = self.whole(manifest, have)  # again: the download took a while
+        # modules that left the project: do_install takes their files off (only versions of ours, after its idle check)
+        self.install.RETIRED = tuple(manifest.get("retired") or ())
         edited = self.code_changes(installed, code)
         selected, built = self.selection(manifest, installed, edited, zip_path)
         with self._installer_data(manifest.get("history", {}), manifest.get("stock_index", {})):

@@ -161,14 +161,16 @@ class World:
         return [c.split()[-1].replace(".service", "") for c in self.commands if "systemctl restart" in c]
 
     def publish(self, version="1.0.1", mods=None, files=None, firmware_version=None, secret=SECRET, tamper_zip=False,
-                bad_url=False, dropped=None, since=None, originals=None, stock=None, added=None, needs_pc=None):
+                bad_url=False, dropped=None, since=None, originals=None, stock=None, added=None, needs_pc=None,
+                retired=None):
         files = files if files is not None else shipped(version)
         zipped = release.make_zip(files)
         code = dict({CODE: sha(CODE_ORIGINAL.encode())}, **(originals or {}))
         manifest = release.make_manifest(
             version, firmware_version or firmware.VERSION, files, OWNERS, mods or modules(), self.history,
             {p: {"sha256": s} for p, s in (stock or {}).items()},
-            "q2-update2-%s.zip" % version, zipped, originals=code, dropped=dropped, since=since, added=added, needs_pc=needs_pc)
+            "q2-update2-%s.zip" % version, zipped, originals=code, dropped=dropped, since=since, added=added, needs_pc=needs_pc,
+            retired=retired)
         body = release.manifest_bytes(manifest)
         base = (PREFIX if not bad_url else "https://evil.example/") + "v%s/" % version
         names = {"manifest": "q2-update2-%s.manifest.json" % version, "sig": "q2-update2-%s.manifest.json.sig" % version,
@@ -243,6 +245,37 @@ class Case(unittest.TestCase):
             self.run_update()
         self.assertIn(fragment, str(ctx.exception))
         self.assert_unchanged()
+
+
+class RetiredFromFluidd(Case):
+    """A module that left the project is taken off by the update from Fluidd (install.RETIRED, listed in the manifest)."""
+    ENTRY = {"id": "other", "since": "1.0.1", "service": None, "folder": "/usr/local/lib/q2-other", "files": [OTHER]}
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(setattr, install, "RETIRED", install.RETIRED)
+        files = shipped("1.0.1")
+        del files[OTHER]
+        self.w.publish(mods=[m for m in modules() if m["id"] != "other"], files=files, retired=[self.ENTRY])
+
+    def test_its_file_goes_and_the_rest_of_the_update_is_done(self):
+        text = self.run_update()
+        self.assertRegex(text, r"^Tweaked 1\.0\.1 installed")
+        self.assertFalse((self.w.root / OTHER.lstrip("/")).exists())
+        self.assertEqual(self.w.get(THING), b"print('thing 2')\n")
+        self.assertTrue([c for c in self.w.commands if "rmdir" in c and "q2-other" in c], self.w.commands)
+
+    def test_a_file_the_owner_changed_stays(self):
+        self.w.put(OTHER, b"print('my own version')\n")
+        self.run_update()
+        self.assertEqual(self.w.get(OTHER), b"print('my own version')\n")
+        self.assertEqual(self.w.get(THING), b"print('thing 2')\n")
+
+    def test_a_busy_printer_takes_nothing_off(self):
+        self.w.print_state = "printing"
+        with self.assertRaises(q2u.UpdateError):
+            self.run_update()
+        self.assertEqual(self.w.get(OTHER), b"print('other 1')\n")
 
 
 class HappyPath(Case):

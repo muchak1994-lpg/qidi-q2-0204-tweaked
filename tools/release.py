@@ -227,9 +227,19 @@ def listed_for_pc(repo):
     return listed
 
 
-def computer_changes(modules, previous, can_add=True):
+def updater_removes_retired(repo, version):
+    """Whether the updater that a release put on the printers takes off the modules the release lists as retired."""
+    name = "modules/self-update/files/q2_update.py"
+    if not _git(repo, ["ls-tree", "v" + version, "--", name]):
+        return False
+    return b'manifest.get("retired"' in _git(repo, ["cat-file", "blob", "v%s:%s" % (version, name)])
+
+
+def computer_changes(modules, previous, can_add=True, retired=(), can_remove=True):
     """What differs from the modules of the release before and no printer can do, or even notice, by itself.
-    can_add: the updater in the release before adds new modules (the one in 1.5.3 and older refuses them)."""
+    can_add: the updater in the release before adds new modules (the one in 1.5.3 and older refuses them).
+    retired: the ids of modules that left the project and are listed in install.RETIRED; can_remove: the updater in the
+    release before takes those off (the printer then does it from Fluidd, otherwise only the PC installer does)."""
     import firmware
     import install
     now, found = {m["id"]: m for m in modules}, []
@@ -244,7 +254,11 @@ def computer_changes(modules, previous, can_add=True):
     for mid, old in sorted(previous.items()):
         new = now.get(mid)
         if new is None:
-            found.append("%s: the module was removed" % mid)
+            if mid in retired and can_remove:
+                continue  # listed in install.RETIRED: the update from Fluidd takes its files off
+            found.append("%s: the module was removed%s" % (mid, "" if mid not in retired else
+                         ", and the updater in the release before cannot take retired modules off: make a release "
+                         "without removed modules first"))
             continue
         for key in ("actions", "generate"):
             if old.get(key) != new.get(key):
@@ -286,8 +300,11 @@ def needs_pc(modules, version, repo=REPO):
         raise ReleaseError("the tag of the release before %s is not here, so nothing can be compared: git fetch --tags"
                            % version)
     if before and _number(before) >= FIRST_FOR_PRINTERS and version not in listed:
+        import install
         found = computer_changes(modules, {m["id"]: m for v, m in releases if v == before},
-                                 can_add=updater_adds_modules(repo, before))
+                                 can_add=updater_adds_modules(repo, before),
+                                 retired={m["id"] for m in install.RETIRED},
+                                 can_remove=updater_removes_retired(repo, before))
         if found:
             raise ReleaseError("release %s needs the computer, compared with %s:\n  %s\nWrite \"%s\": \"why\" into "
                                "modules/NEEDS-PC.json, commit it and make the release again."
@@ -296,7 +313,7 @@ def needs_pc(modules, version, repo=REPO):
 
 
 def make_manifest(version, firmware_version, files, owners, modules, history, stock_index, zip_name, zip_data,
-                  originals=None, dropped=None, since=None, added=None, needs_pc=None):
+                  originals=None, dropped=None, since=None, added=None, needs_pc=None, retired=None):
     return {
         "format": FORMAT,
         "version": version,
@@ -311,6 +328,7 @@ def make_manifest(version, firmware_version, files, owners, modules, history, st
         "stock_index": {p: {"sha256": stock_index[p]["sha256"]} for p in sorted(files) if p in stock_index},
         "originals": dict(originals or {}),
         "dropped": list(dropped or []),
+        "retired": [dict(m) for m in (retired or ())],
         "since": dict(since or {}),
     }
 
@@ -384,11 +402,14 @@ def make(secret, out_dir, version=None):
     zip_data = make_zip(shipped)
     earlier = released_edits(REPO)
     code = originals(mods, stock)
+    import install
+    retired = [dict(m, files=list(m["files"])) for m in install.RETIRED]
+    known = set(shipped) | {path for m in retired for path in m["files"]}  # a retired module's files stay known as ours
     manifest = make_manifest(version, firmware.VERSION, shipped, owners, with_released_edits(mods, found=earlier),
-                             {p: h for p, h in history.items() if p in shipped}, stock, zip_name, zip_data,
+                             {p: h for p, h in history.items() if p in known}, stock, zip_name, zip_data,
                              originals=code, dropped=dropped_edits(mods, earlier, code),
                              since=since(mods, first_releases(REPO), version),
-                             added=standard_since(mods, version), needs_pc=for_pc)
+                             added=standard_since(mods, version), needs_pc=for_pc, retired=retired)
     body = manifest_bytes(manifest)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)

@@ -1140,7 +1140,9 @@ def pending_actions(p, selected, changes, resumed=()):
 
 # ------------------------------------------------------------------ modules that left the project
 # An update used to leave them running on the printer without a word (algo-app-recycle, seen on 27.11.2026). They are
-# taken off now - but only files in a version this project released (LOCK-history.json).
+# taken off now - but only files in a version this project released (LOCK-history.json). A release lists them in its
+# signed manifest ("retired"), so the update from Fluidd takes them off too. Entry: {"id", "since", "service" (a systemd
+# unit or None), "folder" (removed when empty, or None), "files"}; the last released files of a module stay in LOCK-history.json.
 RETIRED = (
     {"id": "algo-app-recycle", "since": "1.4.1", "service": "q2-algo-recycle.service",
      "folder": "/usr/local/lib/q2-algo-recycle",
@@ -1151,6 +1153,8 @@ RETIRED = (
 
 def find_retired(p):
     """[(module, its files on the printer)] to take off. A module with a changed file is reported and left alone."""
+    if not RETIRED:
+        return []
     history = load_history()
     found = []
     for m in RETIRED:
@@ -1170,10 +1174,12 @@ def remove_retired(p, found):
         return
     check_idle(p)  # the question before may have been open for a long time
     for m, present in found:
-        p.action(["systemctl", "disable", "--now", m["service"]], check=False)
+        if m.get("service"):
+            p.action(["systemctl", "disable", "--now", m["service"]], check=False)
         for path in present:
             p.remove(path)
-        p.action(["rmdir", m["folder"]], check=False)  # stays when something else is in it
+        if m.get("folder"):
+            p.action(["rmdir", m["folder"]], check=False)  # stays when something else is in it
         p.action(["systemctl", "daemon-reload"], check=False)
         print("Removed %s (no longer part of the project since %s)." % (m["id"], m["since"]))
 
@@ -1228,6 +1234,7 @@ def write_changes(p, changes, record, save):
 
 def do_install(p, selected, changes, host, backups=BACKUPS, actions=None, resumed=None):
     check_idle(p)  # before the first write: "Install now?" may be answered long after the check at the start
+    remove_retired(p, find_retired(p))  # also on an update from Fluidd (the manifest lists them in install.RETIRED)
     if resumed is None:
         resumed = unfinished_modules(host, backups, p)
     stamp = time.strftime("%Y%m%d-%H%M%S")

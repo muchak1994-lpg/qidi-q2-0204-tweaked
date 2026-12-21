@@ -46,6 +46,32 @@ class Keys(unittest.TestCase):
                 release.read_key(Path(d) / "k")
 
 
+class RetiredModules(unittest.TestCase):
+    """A module that left the project and is listed in install.RETIRED goes off the printers from Fluidd too, when the
+    updater in the release before can do it; any other removed module still needs the PC installer."""
+    GONE = {"x": {"id": "x", "files": {"/usr/local/lib/q2-x/x.py": {"source": "x"}}}}
+
+    def test_a_retired_module_is_no_reason_for_the_computer(self):
+        self.assertEqual(release.computer_changes([], self.GONE, retired={"x"}), [])
+
+    def test_a_removed_module_that_is_not_listed_still_needs_the_computer(self):
+        found = release.computer_changes([], self.GONE)
+        self.assertEqual(len(found), 1)
+        self.assertIn("x: the module was removed", found[0])
+
+    def test_an_updater_that_cannot_take_it_off_asks_for_a_release_without_removals_first(self):
+        found = release.computer_changes([], self.GONE, retired={"x"}, can_remove=False)
+        self.assertEqual(len(found), 1)
+        self.assertIn("cannot take retired modules off", found[0])
+
+    def test_the_manifest_carries_the_retired_modules(self):
+        entry = {"id": "x", "since": "1.0.1", "service": None, "folder": "/usr/local/lib/q2-x",
+                 "files": ["/usr/local/lib/q2-x/x.py"]}
+        manifest = release.make_manifest("1.0.1", "01.01.03.04", {}, {}, [], {}, {}, "z.zip", b"z", retired=[entry])
+        self.assertEqual(manifest["retired"], [entry])
+        self.assertEqual(release.make_manifest("1.0.1", "01.01.03.04", {}, {}, [], {}, {}, "z.zip", b"z")["retired"], [])
+
+
 class Names(unittest.TestCase):
     def test_a_release_is_made_under_the_names_the_printers_from_1_5_0_on_look_for(self):
         """Not the names up to 1.4.6: that updater would install only a part of 1.5.0 (68 of 73 modules, tried on a PC
