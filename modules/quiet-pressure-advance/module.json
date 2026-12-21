@@ -1,0 +1,22 @@
+{
+ "id": "quiet-pressure-advance",
+ "group": "Fluidd",
+ "short": "Quiet pressure advance lines in a print",
+ "order": 120,
+ "title": "Pressure advance changes during a print no longer answer into the console (they pushed out every real message)",
+ "files": {
+  "/home/qidi/klipper/klippy/kinematics/extruder.py": {
+   "stock_sha256": "eb840b6a2c25d3bc45d521735e5ee27a383b0eac0c538d7d27ff2634ac6829b7",
+   "edits": [
+    [
+     "        self.printer.set_rollover_info(self.name, \"%s: %s\" % (self.name, msg))\r\n        gcmd.respond_info(msg, log=False)\r\n",
+     "        self.printer.set_rollover_info(self.name, \"%s: %s\" % (self.name, msg))\r\n        # q2-quiet-pressure-advance: no console answer while a print runs (adaptive pressure advance calls this every second or two and fills the console store); the value and the log info above are unchanged\r\n        sdcard = self.printer.lookup_object('virtual_sdcard', None)\r\n        if sdcard is None or not sdcard.is_active():\r\n            gcmd.respond_info(msg, log=False)\r\n"
+    ]
+   ]
+  }
+ },
+ "restart": [
+  "klipper"
+ ],
+ "note": "Klipper answers every SET_PRESSURE_ADVANCE with two console lines (pressure_advance and pressure_advance_smooth_time). With adaptive pressure advance that is a call every second or two for the whole print: on 21.12.2026, 963 of the 1000 lines Moonraker keeps for the console were these two (36 calls a minute on average over the whole print, up to 54 in a stretch), so a real message (an error, a macro answer) was pushed out of the console within about 20 to 30 minutes. The Fluidd filter 'Hide pressure advance changes' only hides the lines from the view, Moonraker still stores every one. This module drops the answer itself, but only while a print is running (virtual_sdcard.is_active()): the pressure advance is set exactly as before, the line Klipper keeps for its log on a shutdown (rollover info) is still written, and a SET_PRESSURE_ADVANCE typed with no print running (or when there is no virtual_sdcard) answers as it always did. Price: a SET_PRESSURE_ADVANCE typed by hand during a print gives no confirmation line either (it still takes effect). Where the calls come from (the slicer's adaptive pressure advance, probably) was not checked. Tested on a PC against QIDI's real extruder.py (stock sha eb840b6a) and a stand-in extruder; not yet run on the printer."
+}
