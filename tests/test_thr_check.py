@@ -33,10 +33,11 @@ class Error(Exception):
     pass
 
 
-def printer(rate, state="standby", save_dir=None, app=APP, read_ok=True):
+def printer(rate, state="standby", save_dir=None, app=APP, read_ok=True, after=b""):
     flash = bytearray(b"\xff" * 0x20000)
     flash[:len(BOOT)] = BOOT
     flash[0x8000:0x8000 + len(app)] = app
+    flash[0x8000 + len(app):0x8000 + len(app) + len(after)] = after  # bytes behind the firmware
     calls = []
 
     class Query:
@@ -126,6 +127,26 @@ class ExtraTest(unittest.TestCase):
         self.assertNotIn("saved", r)
         # reads stop at the first erased page after the firmware (11000 bytes -> 6 pages of 2 KiB)
         self.assertEqual(max(a for a in calls if a < thr.FLASH_SIZE_REG), thr.APP_START + 6 * thr.PAGE + thr.PAGE - 4)
+
+    def test_what_lies_behind_the_firmware_is_reported_and_saved(self):
+        """21.12.2026: after the q2t write the old check saw 35840 bytes where the image has 35056. Say what the rest is."""
+        d = tempfile.mkdtemp()
+        tail = b"\x00" * 100 + b"\x5a" * 28
+        check, _ = printer(387., save_dir=d, after=tail + b"\xff" * 50)
+        check.cmd_TWEAKED_THR_CHECK(Gcmd(save=1))
+        r = check.last
+        self.assertEqual(r["application_sha256"], APP_SHA)
+        self.assertEqual((r["after_image_bytes"], r["after_image_sha256"]), (len(tail), sha(tail)))
+        self.assertEqual(r["after_image_distinct_values"], 2)
+        self.assertEqual((Path(r["saved"]) / "after-image.bin").read_bytes(), tail)
+        self.assertEqual((Path(r["saved"]) / "application.bin").read_bytes(), APP)
+
+    def test_nothing_behind_the_firmware(self):
+        d = tempfile.mkdtemp()
+        check, _ = printer(387., save_dir=d)
+        check.cmd_TWEAKED_THR_CHECK(Gcmd(save=1))
+        self.assertEqual(check.last["after_image_bytes"], 0)
+        self.assertFalse((Path(check.last["saved"]) / "after-image.bin").exists())
 
     def test_ok_rate(self):
         check, _ = printer(1602.)

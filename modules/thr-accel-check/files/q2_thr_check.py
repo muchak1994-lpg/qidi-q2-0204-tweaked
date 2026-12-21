@@ -139,12 +139,15 @@ class Q2ThrCheck:
         status = mcu.get_status() if hasattr(mcu, "get_status") else {}
         return boot, b"".join(pages), status.get("mcu_version")
 
-    def save(self, boot, app, report):
+    def save(self, boot, app, report, tail=b""):
         folder = os.path.join(self.save_dir, "%s-%s" % (report["bootloader_sha256"][:8],
                                                          report["application_sha256"][:8]))
         os.makedirs(folder, exist_ok=True)
-        for name, data in (("bootloader.bin", boot), ("application.bin", app),
-                           ("report.json", (json.dumps(report, indent=1) + "\n").encode())):
+        files = [("bootloader.bin", boot), ("application.bin", app),
+                 ("report.json", (json.dumps(report, indent=1) + "\n").encode())]
+        if tail:
+            files.append(("after-image.bin", tail))  # what lies behind the firmware in flash (not part of the image)
+        for name, data in files:
             tmp = os.path.join(folder, name + ".tmp")
             with open(tmp, "wb") as f:
                 f.write(data)
@@ -180,6 +183,10 @@ class Q2ThrCheck:
                           bootloader=KNOWN_BOOT.get(boot_sha, "unknown bootloader"),
                           application=app_desc, application_state=app_state,
                           application_bytes=len(app))
+            # what lies in flash behind a known image (the page padding of a transfer, or something else): looked at, not guessed
+            tail = region[len(app):].rstrip(b"\xff") if app_state != "unknown" else b""
+            report.update(after_image_bytes=len(tail), after_image_sha256=sha(tail) if tail else None,
+                          after_image_distinct_values=len(set(tail)))
         else:
             boot_sha = None
             report["read_error"] = read_error
@@ -190,7 +197,7 @@ class Q2ThrCheck:
             lines.append("Bootloader: %s (%s)." % (report["bootloader"], boot_sha[:8]))
             if want_save:
                 try:
-                    report["saved"] = self.save(boot, app, dict(report))
+                    report["saved"] = self.save(boot, app, dict(report), tail)
                     lines.append("Backup saved: %s" % report["saved"])
                 except OSError as exc:
                     lines.append("Backup NOT saved: %s" % exc)
