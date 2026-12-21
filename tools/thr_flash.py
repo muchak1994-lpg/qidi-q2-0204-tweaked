@@ -43,7 +43,7 @@ def sha(data):
 ENGINE_MANIFEST = "firmware/max4-thr-lis2dw-fifo-v1.json"   # the one name the unmodified engine reads on the printer
 FIRMWARES = {                                                 # --firmware NAME: which firmware flash writes
     "fifo": VENDOR / ENGINE_MANIFEST,                         # the accelerometer fix (the default, used so far)
-    "q2t": HERE / "thr_firmware" / "q2-thr-0204-v1.json",     # EXPERIMENTAL, never run on a toolhead
+    "q2t": HERE / "thr_firmware" / "q2-thr-0204-v1.json",     # EXPERIMENTAL, written to one toolhead so far
 }
 
 
@@ -218,8 +218,8 @@ def explain(action, boot, current, target, backup_dir, manifest=None):
     return "\n".join([
         "",
         "About to %s on the toolhead:" % what,
-        *(["  This firmware has never been run on a toolhead. Do it only if you were told to, with the printer",
-           "  in front of you."] if experimental else []),
+        *(["  This firmware has been written to one toolhead so far (homing and the weight sensor with it are untried).",
+           "  Do it only if you were told to, with the printer in front of you."] if experimental else []),
         "  now in the toolhead : %s (bootloader %s)" % (sha(current)[:8], sha(boot)[:8]),
         "  will be written     : %s" % sha(target)[:8],
         "  copy of the toolhead is on the PC: %s" % backup_dir,
@@ -377,7 +377,7 @@ def main(argv=None):
     parser.add_argument("--user", default="mks")
     parser.add_argument("--firmware", choices=sorted(FIRMWARES), default="fifo",
                         help="which firmware flash/revert work with: fifo = the accelerometer fix (default); "
-                             "q2t = EXPERIMENTAL, never run on a toolhead (see docs/TOOLHEAD_ACCELEROMETER.md)")
+                             "q2t = EXPERIMENTAL, written to one toolhead so far (see docs/TOOLHEAD_ACCELEROMETER.md)")
     args = parser.parse_args(argv)
     import install
     p = install.SSHPrinter.open(args.host, args.user)

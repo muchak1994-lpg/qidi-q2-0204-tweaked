@@ -170,6 +170,15 @@ class ExtraTest(unittest.TestCase):
             self.assertIn(state, ("stock", "fixed"))
         self.setUp()
 
+    def test_the_q2t_firmware_is_known_as_a_fixed_one(self):
+        """846f4187: the firmware thr_flash.py --firmware q2t writes (the FIFO fix plus the homing and weight-sensor changes)."""
+        self.tearDown()
+        digest = "846f4187f7d773799fe319d72e0ad6386192210ba8ba1fe7ef896f20a0d67a78"
+        size, desc, state = thr.KNOWN_APP[digest]
+        self.assertEqual((size, state), (35056, "fixed"))
+        self.assertIn("q2t", desc)
+        self.setUp()
+
 
 class FakePrinter:
     def __init__(self, result, loaded=True):

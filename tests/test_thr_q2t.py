@@ -55,7 +55,7 @@ class ManifestFile(unittest.TestCase):
 
     def test_it_is_marked_experimental_and_says_it_was_never_run(self):
         self.assertIs(self.m["experimental"], True)
-        self.assertIn("never run", self.m["note"])
+        self.assertIn("NOT been tried", self.m["note"])
 
     def test_patches_are_inside_the_image_do_not_overlap_and_change_something(self):
         spans = []
@@ -159,7 +159,7 @@ class Words(unittest.TestCase):
         experimental = thr_flash.explain("flash", boot, cur, target, "dir", thr_flash.load_manifest("q2t"))
         self.assertNotIn("EXPERIMENTAL", plain)
         self.assertIn("EXPERIMENTAL", experimental)
-        self.assertIn("never been run", experimental)
+        self.assertIn("one toolhead so far", experimental)
         self.assertIn("WRITE the fixed (accelerometer) firmware", plain)
 
     def test_the_command_line_knows_only_the_two_names(self):

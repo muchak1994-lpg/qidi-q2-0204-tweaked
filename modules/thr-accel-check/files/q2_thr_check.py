@@ -42,6 +42,8 @@ KNOWN_APP = {
         (35056, "THR 02.02.01.08 with the LIS2DW FIFO fix (accelerometer-fix v1)", "fixed"),
     "b6e39b1def0bad6c2379cad600c1284cece0c26caab77dbb659adf64d4f4172a":
         (35056, "THR 02.02.01.08 with the LIS2DW FIFO fix (Valve Oil)", "fixed"),
+    "846f4187f7d773799fe319d72e0ad6386192210ba8ba1fe7ef896f20a0d67a78":
+        (35056, "THR 02.02.01.08 q2t: the FIFO fix, a homing signal fix and weight-sensor time limits (experimental)", "fixed"),
     "e114de22c629167381b68eb6e477b2a8dc93ee98fb2fbdb3c828f95a224c8f8b":
         (34780, "QIDI KLP_MCU_THR_V2_1.0.5 (original, Q2 v1.1.1)", "stock"),
 }

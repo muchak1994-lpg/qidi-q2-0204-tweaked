@@ -2,7 +2,7 @@
   "schema_version": 1,
   "patch_id": "q2-thr-0204-v1",
   "experimental": true,
-  "note": "An independent implementation (not Valve Oil's code) made from an analysis of QIDI's stock THR image. It was never run on a toolhead. It contains the accelerometer FIFO fix of the other manifest plus a homing signal fix and time limits for the weight-sensor waits. Same file layout as the Valve Oil manifest, so that the unmodified engine accepts it.",
+  "note": "An independent implementation (not Valve Oil's code) made from an analysis of QIDI's stock THR image. It contains the accelerometer FIFO fix of the other manifest plus a homing signal fix and time limits for the weight-sensor waits. Written once to the author's toolhead (21.12.2026): written, read back, Klipper started, the accelerometer ran at 1603 samples a second. Homing and the weight sensor have NOT been tried with it yet. Same file layout as the Valve Oil manifest, so that the unmodified engine accepts it.",
   "thr": {
     "member": "QD_Q2_THR_02.02.01.08",
     "size": 35056,
