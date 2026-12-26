@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `fluidd-fixes`: a file name dragged in the file list is shown as text (Fluidd read it as HTML, so a crafted name could run script in the page). After the update reload the page with Ctrl+F5.
 - `3mf-cache`: a file name with a backslash before a quote could add options to the script that reads a file's metadata (Moonraker's own code quoted only the double quote). Every value is now quoted whole. No code execution was shown; it needs access to upload files. Tested on a PC only.
 - New module `driver-temp-guard`: a warning from 100 C and a paused print from 110 C on the X/Y motor drivers (TMC2240), phone message with `phone-notifications`. Seen running on a printer; a warning and a pause not yet.
 
