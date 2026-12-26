@@ -33,7 +33,8 @@ def module(ident):
 
 MOD = module("idle-timeout-drying")
 SPEC = MOD["files"][CFG]
-ALWAYS = ["M106 S0", "M104 S0", "M140 S0", "M141 S0", "DISABLE_BOX_HEATER", "M84"]
+ALWAYS = ["M106 S0", "M106 P4 S0", "M104 S0", "M140 S0", "M141 S0", "DISABLE_BOX_HEATER", "M84"]
+PAUSED = [line for line in ALWAYS if line != "M106 P4 S0"]  # the Polar Cooler stays as it is in a pause
 IDLE, PAUSE = "M118 Idle timeout: turning off heaters", "M118 Pause timeout: turning off heaters"
 Q2 = ("extruder", "heater_bed", "heater_generic chamber")
 BOXES = tuple("heater_generic heater_box%d" % n for n in range(1, 5))
@@ -62,7 +63,7 @@ class MessageOnlyWhenSomethingHeatedTest(unittest.TestCase):
 
     def test_nothing_heating_no_message_and_everything_else_still_runs(self):
         for paused in (False, True):
-            self.assertEqual(self.run_idle(paused=paused), ALWAYS)
+            self.assertEqual(self.run_idle(paused=paused), PAUSED if paused else ALWAYS)
 
     def test_a_warm_printer_that_is_only_cooling_down_gets_no_message(self):
         self.assertEqual(self.run_idle(temperature=90.0), ALWAYS)
@@ -70,13 +71,13 @@ class MessageOnlyWhenSomethingHeatedTest(unittest.TestCase):
     def test_nozzle_bed_or_chamber_heating_is_told(self):
         for name in Q2:
             self.assertEqual(self.run_idle(targets={name: 60.0}), [IDLE] + ALWAYS, name)
-            self.assertEqual(self.run_idle(targets={name: 60.0}, paused=True), [PAUSE] + ALWAYS, name)
+            self.assertEqual(self.run_idle(targets={name: 60.0}, paused=True), [PAUSE] + PAUSED, name)
 
     def test_a_qidi_box_heater_is_told(self):
         for name in BOXES:
             self.assertEqual(self.run_idle(heaters=Q2 + BOXES, targets={name: 45.0}), [IDLE] + ALWAYS, name)
             self.assertEqual(self.run_idle(heaters=Q2 + BOXES, targets={name: 45.0}, paused=True),
-                             [PAUSE] + ALWAYS, name)
+                             [PAUSE] + PAUSED, name)
 
     def test_cold_boxes_give_no_message(self):
         self.assertEqual(self.run_idle(heaters=Q2 + BOXES), ALWAYS)
@@ -92,6 +93,12 @@ class MessageOnlyWhenSomethingHeatedTest(unittest.TestCase):
         printer = {"heaters": {"available_heaters": ["heater_generic gone"]}, "pause_resume": {"is_paused": False}}
         text = jinja2.Environment("{%", "%}", "{", "}").from_string(dedent(body)).render(printer=printer)
         self.assertEqual([line.strip() for line in text.split("\n") if line.strip()], ALWAYS)
+
+
+class PolarCoolerTest(unittest.TestCase):
+    def test_the_section_before_the_cooler_line_is_listed_as_an_earlier_version(self):
+        before = [s for s in SPEC["previous"] if "q2-idle-message" in s[0][1] and "M106 P4" not in s[0][1]]
+        self.assertEqual(len(before), 1)
 
 
 class UpgradeFromTheReleasedSectionTest(unittest.TestCase):
