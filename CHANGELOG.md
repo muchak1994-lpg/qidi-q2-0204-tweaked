@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `3mf-cache`: a file name with a backslash before a quote could add options to the script that reads a file's metadata (Moonraker's own code quoted only the double quote). Every value is now quoted whole. No code execution was shown; it needs access to upload files. Tested on a PC only.
+- New module `driver-temp-guard`: a warning from 100 C and a paused print from 110 C on the X/Y motor drivers (TMC2240), phone message with `phone-notifications`. Seen running on a printer; a warning and a pause not yet.
+
 ## 1.5.10 - 2026-12-21
 Installs only from the PC (`install.bat`), from any earlier release: it brings a module that needs the PC (`automm3-calibration` downloads files) and the kernel step. The Install button in Fluidd cannot do it.
 

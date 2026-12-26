@@ -254,6 +254,9 @@
   "13d9c23da7df7d61cf23c145a987cfaaf07bbd8b98f14febad399158a4809600",
   "f5ca14c9cbce1b35ddd18fb7c9da9510f89df7ccbad4c25c436b22bf1451c15e"
  ],
+ "/home/qidi/moonraker/moonraker/components/file_manager/file_manager.py": [
+  "09b617e23b4fef43a37fedbe63ffc53551a4605ebbc2242d6a3bb4f2580dd66f"
+ ],
  "/home/qidi/moonraker/moonraker/components/klippy_apis.py": [
   "b7cf6bc1738fe401a221109ee7c27de02f93a41c283bafca33f32a3fbeeb3d94",
   "7d4eb230c600066f1fec08000e07d212e1823961325b8e50892fa09af633096f",
@@ -310,6 +313,9 @@
  "/home/qidi/printer_data/config/klipper-macros-qd/q2_dark_marker.cfg": [
   "f41f872925fc8f37286489587a5d3a751920695eb22922e15f30204ebcaf16b2"
  ],
+ "/home/qidi/printer_data/config/klipper-macros-qd/q2_driver_temp.cfg": [
+  "59e3302989567d1342b888a959686d299f5636527d6510763c4d6018eaab3efc"
+ ],
  "/home/qidi/printer_data/config/klipper-macros-qd/q2_end_guard.cfg": [
   "380fdf1c2f3ab1ec4ce7bad241dc166be03d0246297ace184e75490d3b261228"
  ],
@@ -349,7 +355,8 @@
   "f58da4ebacc09900ed49e87f262e0d94fa9dfa99b2581ac45fd238806e69574e",
   "6c6b686cc3a1e2a9774621bcce07ec0abe0b32ce1eab23683478d832fd43711a",
   "da198a0c85ac72afb66ba446234e537a3982d1464391d6b2b21fb3e2814cbdf5",
-  "545800d01fb5f1df99465b7203762c399f53268b1a92fd655a405ef7f7dfa57a"
+  "545800d01fb5f1df99465b7203762c399f53268b1a92fd655a405ef7f7dfa57a",
+  "a48d1c62307bf1c6eab4a5fff7dacb7ed0d1142dac9200f002c913bf3653644f"
  ],
  "/home/qidi/printer_data/config/klipper-macros-qd/q2_short_purge.cfg": [
   "528d0b5955aa70b749115cedef3d6d3c74daf48c1df2d8ccd3a7f20076236419",

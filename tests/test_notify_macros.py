@@ -109,6 +109,7 @@ class NotifyMacroTests(unittest.TestCase):
             ("filament runout", lambda: self.printer["filament_switch_sensor filament_switch_sensor"].update(
                 filament_detected=False)),
             ("M0/M25 in G-code", lambda: self.state.update(reason="M0")),
+            ("motor driver too hot", lambda: self.state.update(reason="driver")),
             ("manual", lambda: None),
         ]
         for expected, arrange in cases:

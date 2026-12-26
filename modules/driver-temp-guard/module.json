@@ -1,0 +1,15 @@
+{
+ "id": "driver-temp-guard",
+ "group": "Printing and movement",
+ "short": "X/Y motor driver temperature guard",
+ "order": 114,
+ "title": "Driver temperature guard: warns at 100 C and pauses a print at 110 C on the X/Y motor drivers",
+ "files": {
+  "/home/qidi/printer_data/config/klipper-macros-qd/q2_driver_temp.cfg": {
+   "source": "files/q2_driver_temp.cfg"
+  }
+ },
+ "restart": [
+  "klipper"
+ ]
+}
