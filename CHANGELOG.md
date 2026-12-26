@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.5.11 - 2026-12-26
+From 1.5.10 it installs with the Install button in Fluidd. From an older release run `install.bat` on the PC once (because of 1.5.10).
 
-- `idle-timeout-drying`: the idle timeout switches the Polar Cooler off, except in a pause (from the 03.04 port). Tested on a PC only.
+- `idle-timeout-drying`: the idle timeout switches the Polar Cooler off, except in a pause (from the 03.04 port). Installed on the author's printer; the cooler switching off has not been seen.
 - `fluidd-fixes`: a file name dragged in the file list is shown as text (Fluidd read it as HTML, so a crafted name could run script in the page). After the update reload the page with Ctrl+F5.
-- `3mf-cache`: a file name with a backslash before a quote could add options to the script that reads a file's metadata (Moonraker's own code quoted only the double quote). Every value is now quoted whole. No code execution was shown; it needs access to upload files. Tested on a PC only.
+- `3mf-cache`: a file name with a backslash before a quote could add options to the script that reads a file's metadata (Moonraker's own code quoted only the double quote). Every value is now quoted whole. No code execution was shown; it needs access to upload files. Normal .gcode and .3mf files read fine on a printer; the crafted name was tried on a PC only.
 - New module `driver-temp-guard`: a warning from 100 C and a paused print from 110 C on the X/Y motor drivers (TMC2240), phone message with `phone-notifications`. Seen running on a printer; a warning and a pause not yet.
 
 ## 1.5.10 - 2026-12-21
