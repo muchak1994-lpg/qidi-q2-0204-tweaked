@@ -289,6 +289,34 @@ def updater_adds_modules(repo, version):
     return b"printer_can_add(" in _git(repo, ["cat-file", "blob", "v%s:%s" % (version, name)])
 
 
+def kept_out(modules):
+    """Downloaded files a release must not carry: their author allows own use only ("no_redistribution" in module.json,
+    today Automm3AdaptivePA). The manifest still names them with their sums; a printer keeps the copy the PC installer
+    fetched from the author."""
+    found = set()
+    for module in modules:
+        if module.get("no_redistribution"):
+            listed = json.loads((module["_dir"] / module["sources"]).read_text(encoding="utf-8"))
+            found.update(spec["target"] for spec in listed)
+    return found
+
+
+def fetched_changes(modules, before, repo):
+    """The update cannot bring a kept-out file: a changed pin of one needs the installer on the PC."""
+    found = []
+    for module in modules:
+        if not module.get("no_redistribution"):
+            continue
+        name = "modules/%s/%s" % (module["id"], module["sources"])
+        if not _git(repo, ["ls-tree", "v" + before, "--", name]):
+            continue  # a new module: computer_changes says so itself
+        old = json.loads(_git(repo, ["cat-file", "blob", "v%s:%s" % (before, name)]).decode("utf-8"))
+        new = json.loads((module["_dir"] / module["sources"]).read_text(encoding="utf-8"))
+        if {(s["target"], s["sha256"]) for s in old} != {(s["target"], s["sha256"]) for s in new}:
+            found.append("%s: its downloaded files changed, and a release may not carry them" % module["id"])
+    return found
+
+
 def needs_pc(modules, version, repo=REPO):
     """{release: why} up to `version`, for the manifest. ReleaseError when this release has changes only the PC
     installer can make and is not listed."""
@@ -305,6 +333,7 @@ def needs_pc(modules, version, repo=REPO):
                                  can_add=updater_adds_modules(repo, before),
                                  retired={m["id"] for m in install.RETIRED},
                                  can_remove=updater_removes_retired(repo, before))
+        found += fetched_changes(modules, before, repo)
         if found:
             raise ReleaseError("release %s needs the computer, compared with %s:\n  %s\nWrite \"%s\": \"why\" into "
                                "modules/NEEDS-PC.json, commit it and make the release again."
@@ -399,7 +428,8 @@ def make(secret, out_dir, version=None):
     history = json.loads(history_path.read_text(encoding="utf-8")) if history_path.is_file() else {}
     names = asset_names(version)
     zip_name = names["zip"]
-    zip_data = make_zip(shipped)
+    theirs = kept_out(mods)  # named in the manifest, never in the zip
+    zip_data = make_zip({p: d for p, d in shipped.items() if p not in theirs})
     earlier = released_edits(REPO)
     code = originals(mods, stock)
     import install

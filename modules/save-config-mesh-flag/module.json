@@ -1,0 +1,22 @@
+{
+ "id": "save-config-mesh-flag",
+ "group": "Fluidd",
+ "short": "No save button left after bed leveling",
+ "order": 134,
+ "title": "Fluidd no longer offers 'Save Config & Restart' for a bed mesh that the print start has already saved",
+ "files": {
+  "/home/qidi/klipper/klippy/configfile.py": {
+   "stock_sha256": "d99abf626db4d5b08da54ba1a36c1b17a8ef5b11e95944b6fe931b080afa3e65",
+   "edits": [
+    [
+     "            msg = \"Unable to write config file during SAVE_CONFIG_QD\"\r\n            logging.exception(msg)\r\n            raise gcode.error(msg)",
+     "            msg = \"Unable to write config file during SAVE_CONFIG_QD\"\r\n            logging.exception(msg)\r\n            raise gcode.error(msg)\r\n        # q2-save-config-mesh-flag: the saved bed mesh is already in use, so nothing waits for it any more (QIDI left the\r\n        # mark set and Fluidd offered 'Save Config & Restart' after every print with bed leveling). Other changes stay\r\n        # marked: they take effect only after a restart.\r\n        pending = {name: value for name, value in self.status_save_pending.items()\r\n                   if not name.startswith('bed_mesh ')}\r\n        self.status_save_pending = pending\r\n        self.save_config_pending = bool(pending)"
+    ]
+   ]
+  }
+ },
+ "restart": [
+  "klipper"
+ ],
+ "note": "QIDI's SAVE_CONFIG_QD writes printer.cfg without a restart but does not clear Klipper's mark of unsaved changes, so after a print start with bed leveling Fluidd still shows 'Save Config & Restart' although the mesh is in the file; a click only writes it again and restarts Klipper. The module removes the bed mesh profiles from that mark after a successful write. Anything else that waits (PID, input shaper) stays marked, because it takes effect only after a restart. A failed or refused write leaves the mark. Reported by jeanger (qidi-q2-firmware-01.01.03.04-fixes, F05); written independently. Installed on the author's printer (27.12.2026); not yet seen there after a bed leveling."
+}

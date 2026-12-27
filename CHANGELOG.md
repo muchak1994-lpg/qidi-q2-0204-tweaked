@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.12 - 2026-12-27
+From 1.5.10 or 1.5.11 it installs with the Install button in Fluidd. From an older release run `install.bat` on the PC once (because of 1.5.10).
+
+- **The update package no longer contains the calibration author's code** (Automm3AdaptivePA, whose licence allows own use only). The packages of 1.5.1 to 1.5.11 did; the installer on the PC has always downloaded that code from the author.
+- New module `save-config-guard` (from the 03.04 port): **SAVE_CONFIG no longer rewrites a `printer.cfg` whose saved settings are damaged** (QIDI #49). QIDI's two save commands appended another block and commented out the options above it; after a PID calibration Klipper then might not start. SAVE_CONFIG now refuses with an error (and switches the heaters off unless a print is running or paused, since no restart does it), SAVE_CONFIG_QD (used inside the print start) only warns and the print goes on. It does not repair a damaged file. Installed on the author's printer; a refusal has not been seen there.
+- New module `save-config-mesh-flag` (from the 03.04 port, reported there by jeanger): **no 'Save Config & Restart' button left in Fluidd after bed leveling**. QIDI's SAVE_CONFIG_QD saves the mesh but keeps Klipper's mark of unsaved changes; PID and input shaper changes keep the button, they need the restart. Installed on the author's printer; the button staying away after a bed leveling has not been seen yet.
+- `automm3-calibration`: when a real `QIDI_AUTO_CALIBRATE_BED` is over (or stopped by an error), a lit case light goes out after the screen's sleep time (automatic light mode). No new button in Fluidd. Installed on the author's printer and seen working after a rejected command; not yet after a full calibration.
+
 ## 1.5.11 - 2026-12-26
 From 1.5.10 it installs with the Install button in Fluidd. From an older release run `install.bat` on the PC once (because of 1.5.10).
 

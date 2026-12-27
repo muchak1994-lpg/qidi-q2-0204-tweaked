@@ -323,6 +323,63 @@ def git(repo, *args):
                     "-c", "core.autocrlf=false"] + list(args), check=True, capture_output=True)
 
 
+class KeptOut(unittest.TestCase):
+    """Downloaded files whose author allows own use only never travel in a release (Automm3AdaptivePA)."""
+
+    THEIRS, OURS = "/p/theirs.py", "/p/ours.py"
+
+    def modules(self, folder, sha="aa"):
+        folder = Path(folder) / "modules" / "x"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "sources.json").write_text(json.dumps([{"target": self.THEIRS, "sha256": sha}]), encoding="utf-8")
+        data = {"id": "x", "files": {}, "sources": "sources.json", "no_redistribution": True}
+        (folder / "module.json").write_text(json.dumps(data), encoding="utf-8")
+        return [dict(data, _dir=folder)]
+
+    def test_every_module_that_forbids_redistribution_is_marked(self):
+        import build
+        mods = build.load_modules()
+        saying = {m["id"] for m in mods if "no redistribution" in m.get("note", "")}
+        self.assertEqual(saying, {m["id"] for m in mods if m.get("no_redistribution")})
+        self.assertIn("automm3-calibration", saying)
+        self.assertEqual(len(release.kept_out(mods)), 10)
+
+    def test_the_zip_leaves_them_out_and_the_manifest_still_names_them(self):
+        import build
+        with tempfile.TemporaryDirectory() as d:
+            files = {self.THEIRS: b"theirs", self.OURS: b"ours"}
+            owners = {self.THEIRS: ["x"], self.OURS: ["x"]}
+            patches = [mock.patch.object(build, "load_modules", return_value=self.modules(d)),
+                       mock.patch.object(build, "build", return_value=(files, owners)),
+                       mock.patch.object(firmware, "load_index", return_value={"files": {}}),
+                       mock.patch.object(release, "with_released_edits", side_effect=lambda mods, **kw: mods)]
+            patches += [mock.patch.object(release, name, return_value={}) for name in
+                        ("check_version_files", "check_release_key", "needs_pc", "check_lock", "released_edits",
+                         "first_releases", "standard_since")]
+            for patch in patches:
+                patch.start()
+                self.addCleanup(patch.stop)
+            out = Path(d) / "out"
+            manifest = release.make(bytes(range(32)), out, "9.9.9")
+            with zipfile.ZipFile(out / release.asset_names("9.9.9")["zip"]) as z:
+                self.assertEqual(z.namelist(), ["files/p/ours.py"])
+            self.assertEqual(sorted(manifest["files"]), [self.OURS, self.THEIRS])
+
+    def test_a_changed_pin_of_them_needs_the_computer(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            git(repo, "init", "-q")
+            self.modules(d)
+            (repo / "modules" / "NEEDS-PC.json").write_text("{}", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-qm", "1.5.11")
+            git(repo, "tag", "v1.5.11")
+            self.assertEqual(release.needs_pc(self.modules(d), "1.5.12", repo), {})
+            with self.assertRaises(release.ReleaseError) as caught:
+                release.needs_pc(self.modules(d, sha="bb"), "1.5.12", repo)
+            self.assertIn("downloaded files changed", str(caught.exception))
+
+
 class ReleasedEdits(unittest.TestCase):
     """The printer must be able to take out the edits of every earlier release before it puts the new ones in."""
 

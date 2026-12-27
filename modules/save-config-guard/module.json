@@ -1,0 +1,38 @@
+{
+ "id": "save-config-guard",
+ "group": "Klipper stability",
+ "short": "SAVE_CONFIG leaves a damaged config alone",
+ "order": 133,
+ "title": "SAVE_CONFIG no longer rewrites printer.cfg when its saved settings are damaged (QIDI_Q2 #49)",
+ "files": {
+  "/home/qidi/klipper/klippy/configfile.py": {
+   "stock_sha256": "d99abf626db4d5b08da54ba1a36c1b17a8ef5b11e95944b6fe931b080afa3e65",
+   "edits": [
+    [
+     "    def cmd_SAVE_CONFIG(self, gcmd):\r\n",
+     "    # q2-save-config-guard: Klipper ignores a damaged saved-settings block, but QIDI's SAVE_CONFIG then appends a new\r\n    # one behind it and comments out the options in the config above: the next start can fail (QIDI_Q2 #49)\r\n    _q2_broken_msg = (\"The saved settings at the end of printer.cfg are damaged, so nothing was written. Every line \"\r\n                      \"of that block must start with '#*# ' and no such line may stand above it. Repair printer.cfg, \"\r\n                      \"then save again.\")\r\n    def _q2_autosave_broken(self):\r\n        try:\r\n            data = self._read_config_file(self.printer.get_start_args()['config_file'])\r\n        except error:\r\n            return False    # unreadable file: SAVE_CONFIG reports that itself\r\n        return not self._find_autosave_data(data)[1]\r\n    def _q2_heaters_off_if_idle(self):\r\n        # stock SAVE_CONFIG ends in a restart, and the bed leveling macro M4029 relies on it to end the heating\r\n        sdcard = self.printer.lookup_object('virtual_sdcard', None)\r\n        pause = self.printer.lookup_object('pause_resume', None)\r\n        if (sdcard is not None and sdcard.is_active()) or (pause is not None and pause.is_paused):\r\n            return ''   # a print goes on: its heaters are left alone\r\n        heaters = self.printer.lookup_object('heaters', None)\r\n        if heaters is None:\r\n            return ''\r\n        heaters.turn_off_all_heaters()\r\n        return ' The heaters were switched off.'\r\n    def cmd_SAVE_CONFIG(self, gcmd):\r\n        if self._q2_autosave_broken():\r\n            raise gcmd.error(self._q2_broken_msg + self._q2_heaters_off_if_idle())\r\n"
+    ],
+    [
+     "    def cmd_SAVE_CONFIG_QD(self, gcmd):\r\n",
+     "    def cmd_SAVE_CONFIG_QD(self, gcmd):\r\n        if self._q2_autosave_broken():\r\n            # q2-save-config-guard: no error here, QIDI calls this inside the print start and the print must go on\r\n            gcmd.respond_info(\"WARNING: \" + self._q2_broken_msg)\r\n            return\r\n"
+    ]
+   ],
+   "previous": [
+    [
+     [
+      "    def cmd_SAVE_CONFIG(self, gcmd):\r\n",
+      "    # q2-save-config-guard: Klipper ignores a damaged saved-settings block, but QIDI's SAVE_CONFIG then appends a new\r\n    # one behind it and comments out the options in the config above: the next start can fail (QIDI_Q2 #49)\r\n    _q2_broken_msg = (\"The saved settings at the end of printer.cfg are damaged, so nothing was written. Every line \"\r\n                      \"of that block must start with '#*# ' and no such line may stand above it. Repair printer.cfg, \"\r\n                      \"then save again.\")\r\n    def _q2_autosave_broken(self):\r\n        try:\r\n            data = self._read_config_file(self.printer.get_start_args()['config_file'])\r\n        except error:\r\n            return False    # unreadable file: SAVE_CONFIG reports that itself\r\n        return not self._find_autosave_data(data)[1]\r\n    def cmd_SAVE_CONFIG(self, gcmd):\r\n        if self._q2_autosave_broken():\r\n            raise gcmd.error(self._q2_broken_msg)\r\n"
+     ],
+     [
+      "    def cmd_SAVE_CONFIG_QD(self, gcmd):\r\n",
+      "    def cmd_SAVE_CONFIG_QD(self, gcmd):\r\n        if self._q2_autosave_broken():\r\n            # q2-save-config-guard: no error here, QIDI calls this inside the print start and the print must go on\r\n            gcmd.respond_info(\"WARNING: \" + self._q2_broken_msg)\r\n            return\r\n"
+     ]
+    ]
+   ]
+  }
+ },
+ "restart": [
+  "klipper"
+ ],
+ "note": "A line of the block under 'SAVE_CONFIG' that lost its '#*# ' prefix makes Klipper ignore the whole block. Stock SAVE_CONFIG and QIDI's SAVE_CONFIG_QD (called by the print start after bed leveling) do not notice: they append a second block, which is ignored too, and comment out the same options in the config above; after a PID calibration Klipper then may not start (\"Option 'control' in section 'extruder' must be specified\"). With the module SAVE_CONFIG refuses with an error and SAVE_CONFIG_QD only warns in the console and saves nothing, so a print is not stopped; in both cases printer.cfg stays as it was. A refused SAVE_CONFIG does not restart Klipper, and the bed leveling macro M4029 leaves the nozzle and bed heating until that restart, so the module switches the heaters off itself unless a print is running or paused. After a save of a bed mesh only, Klipper still starts: the mesh is lost and the block grows. It does not repair a file that is already damaged. Reported by a user as QIDI #49. Installed on the author's printer (27.12.2026); a refusal has not been seen there."
+}
