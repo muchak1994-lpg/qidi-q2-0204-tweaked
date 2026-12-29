@@ -15,7 +15,7 @@ import os
 import subprocess
 
 PERIOD = 0.25   # seconds between two looks
-KEEP = 30.0     # seconds after an alarm in which a pause belongs to it
+KEEP = 15.0     # seconds after an alarm in which a pause belongs to it (the screen pauses 1-2 s after it)
 TITLES = {'foreign': 'foreign object', 'noodle': 'spaghetti'}
 WORDS = {'CONTINUE': 'resume', 'STOP': 'cancel'}
 PRESS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'q2_alarm_press.sh')

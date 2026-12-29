@@ -168,6 +168,23 @@ class WindowTests(unittest.TestCase):
         self.look()
         self.assertEqual(self.opened(), 0)
 
+    def test_no_window_for_a_pause_a_good_while_after_an_alarm(self):
+        # The screen pauses 1-2 s after the last record; a pause 18 s later is somebody's own.
+        self.printer.saved.qdc_ai_error_code = FOREIGN
+        self.look()
+        self.look(18)
+        self.printer.stats.state = "paused"
+        self.look()
+        self.assertEqual(self.opened(), 0)
+
+    def test_the_window_for_a_pause_shortly_after_an_alarm(self):
+        self.printer.saved.qdc_ai_error_code = FOREIGN
+        self.look()
+        self.look(12)
+        self.printer.stats.state = "paused"
+        self.look()
+        self.assertEqual(self.opened(), 1)
+
     def test_what_was_stored_before_the_start_does_not_count(self):
         spec = importlib.util.spec_from_file_location("q2_alarm_window", EXTRA)
         mod = importlib.util.module_from_spec(spec)

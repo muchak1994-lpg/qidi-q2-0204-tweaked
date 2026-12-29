@@ -178,6 +178,9 @@
  "/home/qidi/klipper/klippy/extras/probe.py": [
   "c62cc9f2dd9baba6d605a6be4b6b6d4aa0cbb48049410956a717f8266a1bb670"
  ],
+ "/home/qidi/klipper/klippy/extras/q2_ai_alarm.py": [
+  "69bd6bfccb5d84ae9033793f9f8c83e8230a1adf752929c0045ad2ed77c26f07"
+ ],
  "/home/qidi/klipper/klippy/extras/q2_alarm_press.sh": [
   "b763b92b18d8be85a7163dbb21449fda6546a7a0778cc7a90e53667ac4c22ef8",
   "3c46b124d2bc03c7d4417fe371cfe7c97efce057d44d22de009fb53211443622",
@@ -186,7 +189,8 @@
  "/home/qidi/klipper/klippy/extras/q2_alarm_window.py": [
   "c75ae0080dc6052d4642ec5898a6e1fa63c0ba6713169626c96904641a962fb8",
   "40a8fe2d892dd8b2af789ccb2bbff8d87a46483b21a491647c915d3eb73bdf7e",
-  "fb8009758b8b323077734b9111fc365d51de61523fb8b3fdaf0f1e1f58293074"
+  "fb8009758b8b323077734b9111fc365d51de61523fb8b3fdaf0f1e1f58293074",
+  "80f523d38175f41ee0418a11f92a38fdd23215d2141e9c4c94f42b9af841c9b6"
  ],
  "/home/qidi/klipper/klippy/extras/q2_dark_marker.py": [
   "22b46fae7edd2cb55f69e7840a2278eda258670330b4d0a8aad5d9ded945419e",
@@ -361,7 +365,8 @@
   "6c6b686cc3a1e2a9774621bcce07ec0abe0b32ce1eab23683478d832fd43711a",
   "da198a0c85ac72afb66ba446234e537a3982d1464391d6b2b21fb3e2814cbdf5",
   "545800d01fb5f1df99465b7203762c399f53268b1a92fd655a405ef7f7dfa57a",
-  "a48d1c62307bf1c6eab4a5fff7dacb7ed0d1142dac9200f002c913bf3653644f"
+  "a48d1c62307bf1c6eab4a5fff7dacb7ed0d1142dac9200f002c913bf3653644f",
+  "7f7bf0341ca7f21417eca53357d12f968af0734bd2391efe3ca99dfd16a1163d"
  ],
  "/home/qidi/printer_data/config/klipper-macros-qd/q2_short_purge.cfg": [
   "528d0b5955aa70b749115cedef3d6d3c74daf48c1df2d8ccd3a7f20076236419",
