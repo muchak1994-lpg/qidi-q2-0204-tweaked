@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
-- `phone-notifications`, `fluidd-alarm-window`: **a pause of your own made shortly after an AI alarm is no longer called an AI alarm.** A pause now belongs to the alarm only when it begins at most 15 s after the AI's last record, and the alarm is forgotten when the print goes on. Before, any pause within about 30 s was named after the alarm, and the phone's Continue / Stop then did nothing, because no alarm window was open. Still possible: another pause (your own, M0/M25 or the driver guard's) within 15 s of an alarm that paused nothing. Tested on a PC only; how soon the screen pauses after a spaghetti alarm has not been measured.
+## 1.5.13 - 2027-01-01
+From 1.5.10 or later it installs with the Install button in Fluidd. From an older release run `install.bat` on the PC once (because of 1.5.10).
+
+- `phone-notifications`, `fluidd-alarm-window`: **a pause of your own made shortly after an AI alarm is no longer called an AI alarm.** A pause now belongs to the alarm only when it begins at most 15 s after the AI's last record, and the alarm is forgotten when the print goes on. Before, any pause within about 30 s was named after the alarm, and the phone's Continue / Stop then did nothing, because no alarm window was open. Still possible: another pause (your own, M0/M25 or the driver guard's) within 15 s of an alarm that paused nothing. Tried on the author's printer: a foreign-object alarm was recognised at the pause, answered with Continue and forgotten when the print went on. A pause of your own right after an alarm has been tried on a PC only; how soon the screen pauses after a spaghetti alarm has not been measured.
 
 ## 1.5.12 - 2026-12-27
 From 1.5.10 or 1.5.11 it installs with the Install button in Fluidd. From an older release run `install.bat` on the PC once (because of 1.5.10).
